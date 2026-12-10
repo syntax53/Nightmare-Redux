@@ -2,11 +2,12 @@
 
 Status: current as of NMR 1.8.4 (2026-12-09: realm-wide rows keep the effects their sources share, effect
 signs, `Disarm` on trap rows, kai spells, monster hit line 2, placeholders, line breaks; 2026-12-10: one
-`UseCode` per item, standard damage shapes P3 / P6 anchored, and no more own-name cast lines, fixed
-chase / entrance rows or `UseSpells` / `HitSpells` columns). The code is `modMMEMessages.bas` (the
-Messages pass, and the use / on-hit decoding of item spells) and `frmMME_Export.frm` (table creation, the
-`Items` columns, the call into the pass). Design notes: `PLAN-mme-messages-export.md` (section R2.19 for
-the December changes) and `PLAN-mme-item-uses.md`.
+`UseCode` per item, and no more own-name cast lines, fixed chase / entrance rows or `UseSpells` /
+`HitSpells` columns; R2.20, the same day: P3 / P6 match anywhere in the line again, and a regeneration of 0
+counts the spell's range on a stock-engine export). The code is `modMMEMessages.bas` (the Messages pass,
+and the use / on-hit decoding of item spells) and `frmMME_Export.frm` (table creation, the `Items`
+columns, the call into the pass). Design notes: `PLAN-mme-messages-export.md` (sections R2.19 and R2.20
+for the December changes) and `PLAN-mme-item-uses.md`.
 
 This is for anyone writing a client that reads an NMR MME export and wants to recognise game lines or
 use items: a mapper, a bot, a log parser, or MME itself. It says how NMR builds each row from the realm's
@@ -230,7 +231,7 @@ the only rows named after an item.
 
 **Rooms**: each trap exit's message line 1 is a nameless `Self` row with `Damage,Trap`; the failed-disarm
 message adds `Disarm` (Para4 on a trap; on a spell trap Para3 for the stock engine, Para4 for GreaterMUD,
-by the export's "For GreaterMUD Engine" box). A spell in a room's `Spell` field gets `RoomSpell` in its
+by the export's "For GreaterMUD Engine" box), unless the same text is also some trap's trigger line. A spell in a room's `Spell` field gets `RoomSpell` in its
 effects. Cast exits and spell traps feed the self-cast rows.
 
 **Monsters**:
@@ -238,7 +239,7 @@ effects. Cast exits and spell traps feed the self-cast rows.
 | Row | Kind | Name | Msg | Effects | Written when |
 |---|---|---|---|---|---|
 | Hit on me | Self | nameless | hit line 1 | `Damage,Monster` | a melee attack (type 1, slots 0-4) whose line 1 is not standard and is not the same text as its line 2 |
-| Hit on another | Other | nameless | hit line 2 | `Damage,Monster` | the same attack's line 2 is not standard (P6: the monster, one verb word, `{target}`, the amount), whatever its line 1 is. When line 1 is the same text (the line has no `{target}`, so it does not say who was hit), this is the attack's only row, and there is none when that text is standard as a line 1 |
+| Hit on another | Other | nameless | hit line 2 | `Damage,Monster` | the same attack's line 2 is not standard (P6: `{target} for {dmg} damage` anywhere in it), whatever its line 1 is. When line 1 is the same text (the line has no `{target}`, so it does not say who was hit), this is the attack's only row, and there is none when that text is standard as a line 1 |
 | Death | Other | the monster | death line 3 | `Death` | the monster regenerates (`RegenTime` > 0) or is game-limited (`GameLimit` > 0), **and** gives at least 101 experience (`Experience` times `ExpMulti` on v1.11j and newer data) |
 
 Spell attacks (type 2) are covered by the spell rows.
@@ -253,20 +254,23 @@ the spell itself; otherwise a match there only decides whether the start line is
 |---|---|---|
 | P1 | `^You cast .+ (on\|at\|upon) .*\{dmg\} (damage\|healing\|hit points)!?$` | my standard cast line with an amount |
 | P2 | `^\{source\} casts .+ (on\|at\|upon) you.*\{dmg\} damage!?$` | standard incoming cast line |
-| P3 | `^You are .* for \{dmg\} damage!?$`, `^You take \{dmg\} damage`, or `^(The \|An? )?\{source\} [a-z-]+ you for \{dmg\} damage!?$` | standard incoming damage (one verb word when a source is named) |
+| P3 | `^You are .* for {dmg} damage!?$`, `^You take {dmg} damage`, or `you for {dmg} damage` anywhere | standard incoming damage |
 | P4 | `^\{target\} .*\{dmg\}.* damage` or `^\{attacker\} .*\{dmg\}.* damage` | third-party damage or heal observation |
 | P5 | `^(The \|An? )?\{source\} [a-z-]+ you for \{dmg\} damage!$` | standard monster hit on me (one verb word) |
-| P6 | `^(The \|An? )?\{source\} [a-z-]+ \{target\} for \{dmg\} damage!?$` | standard monster hit on someone else (one verb word) |
+| P6 | `{target} for {dmg} damage` anywhere | standard monster hit on someone else |
 | P7 | `^You (cast\|invoke\|sing) ` | my standard cast line without an amount |
 
 Where they apply: cast line 1 uses P1, P3, P4 (with `{dmg}`) or P7 (without) to decide on the start line;
 start line P7; self-cast line P1, P3, P4, P7; incoming line P2, P3, P4; shield lines P3, P4; monster hit
 line 1 P3, P5; monster hit line 2 P6. Status, fail, trap and death lines are never filtered.
 
-Until 2026-12-10 P3 and P6 matched `you for {dmg} damage` and `{target} for {dmg} damage` anywhere in
-the line. They now need the one-verb shape that a client can take apart into source, verb and target, so
-"Lightning strikes you for {dmg} damage!" (no source) and "The {source} darts forward and bites {target}
-for {dmg} damage!" are exported.
+On 2026-12-10 P3 and P6 were anchored to a one-verb shape ("The {source} <verb> you / {target} for
+{dmg} damage"), which exported "Lightning strikes you for {dmg} damage!" and "The {source} darts forward
+and bites {target} for {dmg} damage!" and about 200 to 470 more rows per realm. R2.20 put them back the
+same day: a client reads such a line by the names it knows (the line ends in "for N damage!", the attacker
+is at its start and the one hit in front of "for"), and none of those rows was read. A monster's line 2
+that has no `{target}` right before "for" ("The {source} leaps on {target} and chomps him for {dmg}
+damage!") is still exported.
 
 ### 3.7 Effects
 
@@ -286,8 +290,8 @@ the sign of the value matters, NMR reads it as the engine applies it (GreaterMUD
 | `Damage` / `DamageOverTime` | 1 Damage or 17 Damage(-MR) with a value of 0 or more (0 = the spell's damage range), or 18 Heal with a negative value (it takes HP away); `OverTime` when the spell's duration > 0 |
 | `Drain` | 8 Drain, 175 StealHPtoMP |
 | `Heal` / `HealOverTime` | 18 Heal with a value of 0 or more, or 1 / 17 with a negative value (a negative fixed damage heals); `OverTime` when the duration > 0 |
-| `HPRegen` | 123 HPRegen with a positive value. A negative one slows regeneration and gets no word. |
-| `ManaRegen` | 145 ManaRgn with a positive value. A negative one gets no word. |
+| `HPRegen` | 123 HPRegen with a positive value. A negative one slows regeneration and gets no word. A value of 0 gives the spell's rolled value on the stock engine (wccmmud `update_dynamic_stats`), so on a stock-engine export it counts when the top of the spell's range, with its level increase, is above 0, also when the range reaches below 0; on a GreaterMUD export 0 gives nothing. |
+| `ManaRegen` | 145 ManaRgn, by the same rules as 123. |
 | `ManaHeal` | 150 HealMana with a value of 0 or more. A negative one takes mana away and gets no word. |
 | `ManaSteal` | 174 StealMana, 176 StealMPtoHP |
 | `DamageShield` | 72 DamageShield |
@@ -318,7 +322,9 @@ share, plus the markers of any of them.
   source behind it has, because the line does not say which source printed it, plus the markers (3.7) of
   any source. "You feel unlucky!" is the status line of `curse` and of `wrathful curse` (HoldPerson,
   Mute, Heal -2), so it is exported without `Held` or `Mute`: a plain curse holds nobody. A line that is
-  the failed-disarm message of one trap and the trigger of another keeps `Disarm`.
+  the failed-disarm message of one trap and the trigger of another has no `Disarm` (since R2.20), because
+  the row alone cannot say which happened: 3 / 7 / 3 lines on the v1.11p / Paradigm 1.9.1 / MudRev samples
+  (R2.20 lists them), the arrow trap among them.
 - So each spell gets **its own rows under its own number**, even when several spells print the same
   text, and an item adds no rows for its spells. "You feel lucky!" / "The effects of bless wear off!" is
   exported once as `bless` and once as `chant`; the items that cast bless name it in their ability slots.
@@ -473,7 +479,7 @@ target of my spell; **Other** = it applies to someone else.
 | `DamageOverTime` | losing HP over time. Stock ticks print nothing; GreaterMUD prints the status line (`Msg`) again on each tick of a poison, so seeing `Msg` again does not mean a new effect | Self with EndMsg; Cast |
 | `Drain` | HP drained | any |
 | `Heal` / `HealOverTime` | healed now / over time | Cast; Self |
-| `HPRegen` / `ManaRegen` | regenerating HP / mana faster (a spell that slows it has neither) | Self with EndMsg |
+| `HPRegen` / `ManaRegen` | regenerating HP / mana faster (a spell that only slows it has neither; one whose rolled value can go either way, such as mana flux, has the word) | Self with EndMsg |
 | `ManaHeal` / `ManaSteal` | mana restored / stolen | any |
 | `DamageShield` | a damage shield; on a one-off Self row, my shield or spikes hit `{attacker}` | Self |
 | `Cure` | cures poison, dispels, frees, removes a curse | Cast; Self |
@@ -481,7 +487,7 @@ target of my spell; **Other** = it applies to someone else.
 | `Fail` | my last action failed | Self without EndMsg, or merged into a status row (stun) |
 | `Monster` | a monster's melee hit | Self, Other |
 | `Trap` | a trap fired as I moved, or a disarm failed | Self |
-| `Disarm` | with `Trap`: a failed disarm prints this line (stop retrying the disarm). Without it, the line is printed when the trap fires on someone walking through | Self |
+| `Disarm` | with `Trap`: only a failed disarm prints this line (stop retrying the disarm). Without it, a trap fired on someone walking through, or the line is both (3.8): a client that just sent a disarm reads the failure from its own command | Self |
 | `Death` | a monster died; `Name` says which, unless shared | Other |
 
 Derived conditions: disease is `DamageOverTime` plus stat drains (see the spell's abilities); "cannot
@@ -648,11 +654,21 @@ one use spell (5.2) have one; every other item, including one that only casts on
 
 ## 7. Stock numbers and checks
 
-A stock v1.11p export (NMR 1.8.4, 2026-11-01) had the counts below. The December changes move them:
-the 107 fixed chase and entrance rows are gone from Other, about 108 own-name cast lines without an
-amount from Cast (MegaMMUD's count), and the anchored P3 / P6 (3.6) let some monster and incoming damage
-lines back in. The 2026-12-09 changes (monster hit line 2 read on its own, kai spells, lines without text
-of their own skipped) move them a little more.
+Rows per Kind of the three sample exports of 2026-12-10 (made with the anchored P3 / P6), and what R2.20
+should give for the same data. The R2.20 numbers were worked out from the 2026-12-10 exports by applying
+the restored P3 / P6 the way the export does (3.6); they are not yet from a real export. Self can come out
+one or two higher on the stock-engine exports (v1.11p, MudRev): a room-cast spell whose only effect is
+the new `ManaRegen` of a 0 value (bone necklace #833, glowing tunnel rgen #924) can now get a self-cast row.
+
+| Kind | v1.11p 12-10 | v1.11p R2.20 | Paradigm 12-10 | Paradigm R2.20 | MudRev 12-10 | MudRev R2.20 |
+|---|---|---|---|---|---|---|
+| Cast | 314 | 314 | 396 | 396 | 571 | 571 |
+| Self | 606 | 464 | 917 | 670 | 843 | 659 |
+| Other | 387 | 321 | 907 | 677 | 496 | 426 |
+| Total | 1,307 | 1,099 | 2,220 | 1,743 | 1,910 | 1,656 |
+
+The older stock v1.11p export of 2026-11-01 (before the December changes, with 107 fixed chase and
+entrance rows and the own-name cast lines) had:
 
 | Kind | Rows (2026-11-01) |
 |---|---|

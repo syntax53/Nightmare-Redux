@@ -27,10 +27,10 @@ Private Const TOK_DMG_TEXT As String = "{dmg:s}"
 'hard-coded (never exported) formats, applied to the substituted text
 Private mReP1 As Object    'own standard cast line
 Private mReP2 As Object    'standard incoming cast line
-Private mReP3 As Object    'standard incoming damage lines (one-verb shape when a source is named)
+Private mReP3 As Object    'standard incoming damage lines
 Private mReP4 As Object    'third-party damage observation / shield owner line
 Private mReP5 As Object    'standard monster hit on me
-Private mReP6 As Object    'standard monster hit on someone else (one verb)
+Private mReP6 As Object    'standard monster hit on someone else
 Private mReP7 As Object    'standard own cast line without an amount ("You cast/invoke/sing ...")
 
 'spells cast with the player as caster without the player choosing them (textblocks, cast exits, spell-trap
@@ -38,6 +38,8 @@ Private mReP7 As Object    'standard own cast line without an amount ("You cast/
 Private mdictSelfCast As Scripting.Dictionary
 'item damage shields: ShockMsg number -> "|" list of the names of the items that carry it
 Private mdictItemShield As Scripting.Dictionary
+'texts of the trap lines printed when a trap fires on the mover (no value)
+Private mdictTrapTrigger As Scripting.Dictionary
 
 'in-memory row store: rows are collected by the passes, then merged and written once by FinalizeRows
 Private mRowKind() As String
@@ -166,13 +168,15 @@ Set mdictSelfCast = New Scripting.Dictionary
 mdictSelfCast.CompareMode = vbBinaryCompare
 Set mdictItemShield = New Scripting.Dictionary
 mdictItemShield.CompareMode = vbBinaryCompare
+Set mdictTrapTrigger = New Scripting.Dictionary
+mdictTrapTrigger.CompareMode = vbBinaryCompare
 
 Set mReP1 = NewRegExp("^You cast .+ (on|at|upon) .*\{dmg\} (damage|healing|hit points)!?$")
 Set mReP2 = NewRegExp("^\{source\} casts .+ (on|at|upon) you.*\{dmg\} damage!?$")
-Set mReP3 = NewRegExp("^You are .* for \{dmg\} damage!?$|^You take \{dmg\} damage|^(The |An? )?\{source\} [a-z-]+ you for \{dmg\} damage!?$")
+Set mReP3 = NewRegExp("^You are .* for {dmg} damage!?$|^You take {dmg} damage|you for {dmg} damage")
 Set mReP4 = NewRegExp("^{target} .*{dmg}.* damage|^{attacker} .*{dmg}.* damage")
 Set mReP5 = NewRegExp("^(The |An? )?\{source\} [a-z-]+ you for \{dmg\} damage!$")
-Set mReP6 = NewRegExp("^(The |An? )?\{source\} [a-z-]+ \{target\} for \{dmg\} damage!?$")
+Set mReP6 = NewRegExp("{target} for {dmg} damage")
 Set mReP7 = NewRegExp("^You (cast|invoke|sing) ")
 
 InitState = Not mbFailed
@@ -203,6 +207,7 @@ Set mReP7 = Nothing
 Set mdictRows = Nothing
 Set mdictSelfCast = Nothing
 Set mdictItemShield = Nothing
+Set mdictTrapTrigger = Nothing
 Erase mRowKind
 Erase mRowName
 Erase mRowMsg
@@ -1011,6 +1016,8 @@ Do While nStatus = 0 And bStop = False And mbFailed = False
     If Not bUseCPU Then DoEvents
 Loop
 
+If bStop = False And mbFailed = False Then Call DropTriggerDisarm
+
 Exit Sub
 error:
 Call HandleError("ExportRoomMessages")
@@ -1076,7 +1083,8 @@ Call HandleError("AddSelfCast")
 mbFailed = True
 End Sub
 
-'trap trigger / disarm-fail line 1: Self, nameless, Damage,Trap; the disarm-fail line adds Disarm
+'trap trigger / disarm-fail line 1: Self, nameless, Damage,Trap; the disarm-fail line adds Disarm, unless it is also
+'a trigger line (DropTriggerDisarm)
 Private Sub TrapRow(ByVal nMsg As Long, ByVal sSrc As String, ByVal sRole As String, ByVal bDisarm As Boolean)
 Dim sRaw As String, sText As String, bFlag As Boolean
 On Error GoTo error:
@@ -1090,12 +1098,57 @@ sText = NormalizeWith(sRaw, "", bFlag)
 If bFlag Then Call LogUnmatched(sSrc & " " & sRole & " line 1", sRaw)
 Call LogDmgAsName(sSrc & " " & sRole & " line 1", sText, sRaw)
 Call AddRow("", "Self", sText, "", IIf(bDisarm, "Damage,Trap,Disarm", "Damage,Trap"))
+If Not bDisarm And Not sText = "" Then
+    If Len(sText) > 100 Then sText = CutText(sText, 100)    'as AddRow keys it
+    If Not mdictTrapTrigger.Exists(sText) Then mdictTrapTrigger.Add sText, True
+End If
 
 Exit Sub
 error:
 Call HandleError("TrapRow")
 mbFailed = True
 End Sub
+
+'A failed-disarm line that is also the line some trap prints when it fires on the mover loses Disarm: the row
+'alone cannot tell the two apart, and a client that just sent a disarm knows it failed (R2.20).
+Private Sub DropTriggerDisarm()
+Dim vKey As Variant, sKey As String, i As Long
+On Error GoTo error:
+
+For Each vKey In mdictTrapTrigger.Keys
+    sKey = "Self|" & CStr(vKey) & "|"
+    If mdictRows.Exists(sKey) Then
+        i = mdictRows.Item(sKey)
+        mRowEff(i) = DropEffect(mRowEff(i), "Disarm")
+    End If
+Next vKey
+
+Exit Sub
+error:
+Call HandleError("DropTriggerDisarm")
+mbFailed = True
+End Sub
+
+'a comma list without one entry
+Private Function DropEffect(ByVal sList As String, ByVal sID As String) As String
+Dim sParts() As String, sOut As String, x As Long
+On Error GoTo error:
+
+sOut = ""
+sParts = Split(sList, ",")
+For x = 0 To UBound(sParts)
+    If Not Trim$(sParts(x)) = "" And Not Trim$(sParts(x)) = sID Then
+        If Not sOut = "" Then sOut = sOut & ","
+        sOut = sOut & Trim$(sParts(x))
+    End If
+Next x
+DropEffect = sOut
+
+Exit Function
+error:
+Call HandleError("DropEffect")
+mbFailed = True
+End Function
 
 '---------------------------------------------------------------------------
 ' Pass 2: spells
@@ -1593,10 +1646,40 @@ Call HandleError("SpellAbilitySum")
 mbFailed = True
 End Function
 
+'HPRegen (123) / ManaRgn (145): True when the spell can give some. The values of the slots add up; a slot with 0 adds
+'the spell's rolled value on the stock engine (wccmmud update_dynamic_stats), so on a stock export it counts when the
+'top of the spell's range, with its level increase, is above 0, a range that also reaches below 0 included (owner's
+'choice). GreaterMUD (Paradigm) gives nothing for 0.
+Private Function SpellRegenGives(ByVal nAbil As Integer) As Boolean
+Dim x As Integer, bZero As Boolean, nTop As Long
+On Error GoTo error:
+
+SpellRegenGives = False
+bZero = False
+For x = 0 To 9
+    If Spellrec.AbilityA(x) = nAbil And Spellrec.AbilityB(x) = 0 Then bZero = True
+Next x
+If SpellAbilitySum(nAbil) > 0 Then
+    SpellRegenGives = True
+ElseIf bZero And Not mbGmud Then
+    nTop = Spellrec.Max
+    If Spellrec.MaxIncrease > 0 And Spellrec.LVLSMaxIncr > 0 Then
+        'no level cap: the increase grows with the caster's level
+        If Spellrec.LevelCap < 1 Then nTop = 1 Else nTop = nTop + (CLng(Spellrec.MaxIncrease) * Spellrec.LevelCap) \ Spellrec.LVLSMaxIncr
+    End If
+    If nTop > 0 Then SpellRegenGives = True
+End If
+
+Exit Function
+error:
+Call HandleError("SpellRegenGives")
+mbFailed = True
+End Function
+
 'nDur only selects the *OverTime variants. The sign of a value counts where the engine reads it (Paradigm
 'Spell.cs / Player.cs): Damage (1, 17) with a negative fixed value heals, Heal (18) with a negative value hurts,
 'and a negative HPRegen (123), ManaRgn (145) or HealMana (150) takes away instead of giving, so it gets no word.
-'0 means the spell's own range on Damage / Heal / HealMana, and nothing on the two regenerations.
+'0 means the spell's own range on Damage / Heal / HealMana; on the two regenerations see SpellRegenGives.
 Private Function SpellEffects(ByVal nDur As Integer, bRoomSpell As Boolean) As String
 Dim s As String, bHurt As Boolean, bMend As Boolean
 On Error GoTo error:
@@ -1637,8 +1720,8 @@ If bMend Then
         Call AddEffect(s, "Heal")
     End If
 End If
-If SpellAbilitySum(123) > 0 Then Call AddEffect(s, "HPRegen")
-If SpellAbilitySum(145) > 0 Then Call AddEffect(s, "ManaRegen")
+If SpellRegenGives(123) Then Call AddEffect(s, "HPRegen")
+If SpellRegenGives(145) Then Call AddEffect(s, "ManaRegen")
 If SpellHasAbil(150) Then
     If SpellAbilitySum(150) >= 0 Then Call AddEffect(s, "ManaHeal")
 End If

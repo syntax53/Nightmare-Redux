@@ -87,7 +87,7 @@ Kind (who the line is about, from the player's seat):
          effect starts (and by STAT), EndMsg when it wears off. Without an EndMsg it is a one-off
          line: incoming damage in a non-standard wording, a failed action (Effects contains Fail),
          a monster hit with a non-standard verb phrase (Effects contains Monster), a trap
-         (Effects contains Trap, plus Disarm on a line a failed disarm prints), my damage shield or my item's spikes hitting back
+         (Effects contains Trap, plus Disarm on a line only a failed disarm prints), my damage shield or my item's spikes hitting back
          (DamageShield), or a spell a textblock, cast exit or spell trap casts on me ("You suffer
          in the desert heat... you need water, soon!"; Effects = the spell's, plus Trap for spell
          traps), or an incoming spell line whose status message lacks a status or a wear-off text
@@ -150,8 +150,11 @@ Effects (CSV): Poisoned Confused Blinded Held Fear Mute Sleep Damage DamageOverT
   HealOverTime HPRegen ManaRegen ManaHeal ManaSteal DamageShield Cure (cure poison, dispel,
   freedom, remove curse) Fail RoomSpell Monster Trap Disarm Death. Disease = DamageOverTime plus stat drains; "cannot attack" = Sleep or Held; a timed
   effect is any Self row with an EndMsg. Signs as the engine applies them: a negative Heal is Damage, a
-  negative fixed Damage is Heal, and a negative HPRegen, ManaRgn or HealMana gets no word. Disarm (with
-  Trap) marks a line a failed disarm prints; Trap alone is a trap firing on someone walking through.
+  negative fixed Damage is Heal, and a negative HPRegen, ManaRgn or HealMana gets no word. An HPRegen or
+  ManaRgn of 0 gives the spell's rolled value on the stock engine: on a stock-engine export it gets the
+  word when the spell's range can reach above 0; on a GreaterMUD export it gets none. Disarm (with Trap)
+  marks a line only a failed disarm prints; Trap alone is a trap firing on someone walking through, or a
+  line that is both (after a disarm command it means the disarm failed).
 
 The export writes NMR-Log_MMEMessages.txt next to the MDB only when something needed attention:
 a placeholder that could not be mapped ({?}), a {dmg} in a line's first or second word (where the game
@@ -172,9 +175,9 @@ Damage to me / to others (line colour: bold red, bold blue or cyan for monster a
   You are <X> for <N> damage!                      You take <N> damage <X>
   <attacker> casts <X> on|at|upon you for <N> damage!
   <target> <X> <N> <X> damage!   (any third-party observation of damage or healing)
-  A hit line with more than one word between the attacker and you / <target> ("The <X> darts forward
-  and bites you for <N> damage!") or with no attacker ("Lightning strikes you for <N> damage!") is not
-  one of these shapes: it is in the table.
+  <X> you for <N> damage!        <X> <target> for <N> damage!   (a monster hit or a spell line on
+  me / someone else, whatever comes before: read the attacker from the start of the line and the one
+  hit from just before "for")
 Misses and dodges:
   <attacker> <verb> at <target> ... [but you dodge|sidestep|easily dodge|barely dodge|
   quickly roll|leap out of|duck the attack]        You quickly backpedal ...

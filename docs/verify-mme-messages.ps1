@@ -101,7 +101,7 @@ Write-Output ("INFO  Fail rows: " + (Count $cnNew "SELECT COUNT(*) AS Cnt FROM M
 Write-Output ("INFO  Monster hit rows: " + (Count $cnNew "SELECT COUNT(*) AS Cnt FROM Messages WHERE Effects LIKE '%Monster%'"))
 Write-Output ("INFO  Death rows: " + (Count $cnNew "SELECT COUNT(*) AS Cnt FROM Messages WHERE Effects LIKE '%Death%'"))
 Write-Output ("INFO  Trap rows: " + (Count $cnNew "SELECT COUNT(*) AS Cnt FROM Messages WHERE Effects LIKE '%Trap%'"))
-Write-Output ("INFO  Trap rows a failed disarm prints (Disarm): " + (Count $cnNew "SELECT COUNT(*) AS Cnt FROM Messages WHERE Effects LIKE '%Disarm%'"))
+Write-Output ("INFO  Trap rows only a failed disarm prints (Disarm): " + (Count $cnNew "SELECT COUNT(*) AS Cnt FROM Messages WHERE Effects LIKE '%Disarm%'"))
 
 # ---- 3. negative checks
 $bad = Count $cnNew "SELECT COUNT(*) AS Cnt FROM Messages WHERE [Msg] LIKE '%[%]s%' OR [Msg] LIKE '%[%]d%' OR [EndMsg] LIKE '%[%]s%' OR [EndMsg] LIKE '%[%]d%'"
@@ -154,23 +154,28 @@ $dirty = 0
 foreach ($r in $allRows) { if ($r.Name.StartsWith("The {source} ") -or $r.Name.StartsWith("{source} ") -or $r.Name.StartsWith("The {source}'s ") -or $r.Name.StartsWith("{source}'s ") -or $r.Name.EndsWith("{dmg} damage!") -or $r.Name.EndsWith("{dmg} hit points!") -or $r.Name.Contains("{target} ") -or $r.Name.Contains("{target}'s ")) { $dirty++ } }
 if ($dirty -eq 0) { Pass "text-derived names are cleaned of {source}/{target}/{dmg} boilerplate" } else { Fail "$dirty names still carry {source}/{target}/{dmg} boilerplate" }
 # standard-form lines that should have been excluded
-$rows = Q $cnNew "SELECT Kind, [Msg] AS Text, Effects FROM Messages"
+$rows = Q $cnNew "SELECT Kind, [Msg] AS MsgText, Effects FROM Messages"
+if ($rows.Count -eq 0 -or -not ($rows[0] -is [hashtable])) { Fail "could not read the Messages rows for the standard-form checks: $($rows | Select-Object -First 1)"; $rows = @() }
 $rx = @(
   '^You cast .+ (on|at|upon) .*\{dmg\} (damage|healing|hit points)!?$',
   '^\{source\} casts .+ (on|at|upon) you.*\{dmg\} damage!?$',
   '^You are .* for \{dmg\} damage!?$',
   '^You take {dmg} damage',
-  '^(The |An? )?\{source\} [a-z-]+ you for \{dmg\} damage!?$',
+  'you for {dmg} damage',
   '^{target} .*{dmg}.* damage',
   '^{attacker} .*{dmg}.* damage',
-  '^(The |An? )?\{source\} [a-z-]+ \{target\} for \{dmg\} damage!?$'
+  '^(The |An? )?\{source\} [a-z-]+ you for \{dmg\} damage!$',
+  '{target} for {dmg} damage'
 )
 $leak = 0
-# Cast rows are exempt: a player or item spell keeps its cast line, standard form or not (own-name lines: below)
-foreach ($r in $rows) { if ($r.Kind -eq "Cast") { continue }; foreach ($p in $rx) { if ($r.Text -cmatch $p) { $leak++; if ($leak -le 8) { Write-Output ("      standard-form row exported: [{0}] {1}" -f $r.Kind, $r.Text) }; break } } }
+# Cast rows are exempt: a player or item spell keeps its cast line, standard form or not (own-name lines: below).
+# So is a Self row with a status word: a spell with a status ability and no status line of its own keeps its
+# incoming line, standard or not.
+$statusWords = @("Poisoned","Confused","Blinded","Held","Fear","Mute","Sleep")
+foreach ($r in $rows) { if ($r.Kind -eq "Cast") { continue }; if ($r.Kind -eq "Self" -and @(([string]$r.Effects).Split(",") | Where-Object { $statusWords -contains $_ }).Count -gt 0) { continue }; foreach ($p in $rx) { if ($r.MsgText -cmatch $p) { $leak++; if ($leak -le 8) { Write-Output ("      standard-form row exported: [{0}] {1}" -f $r.Kind, $r.MsgText) }; break } } }
 if ($leak -eq 0) { Pass "no standard-form lines exported" } else { Fail "$leak standard-form lines exported" }
 $plain = 0
-foreach ($r in $rows) { if ($r.Kind -ne "Cast" -and $r.Text -cmatch '^You (cast|invoke|sing) ' -and -not $r.Text.Contains("{dmg}")) { $plain++; if ($plain -le 5) { Write-Output ("      standard cast line exported: [{0}] {1}" -f $r.Kind, $r.Text) } } }
+foreach ($r in $rows) { if ($r.Kind -ne "Cast" -and $r.MsgText -cmatch '^You (cast|invoke|sing) ' -and -not $r.MsgText.Contains("{dmg}")) { $plain++; if ($plain -le 5) { Write-Output ("      standard cast line exported: [{0}] {1}" -f $r.Kind, $r.MsgText) } } }
 if ($plain -eq 0) { Pass "no standard 'You cast/invoke/sing ...' line without an amount exported" } else { Fail "$plain standard cast lines without an amount exported" }
 # a player or item spell's "You cast/invoke/sing ..." line without an amount that names the spell itself has no row
 $ownName = @{}; foreach ($sp in @(Q $cnNew "SELECT [Number], [Name] FROM Spells")) { $ownName[[string]$sp.Number] = [string]$sp.Name }
@@ -209,19 +214,27 @@ $c = Count $cnNew "SELECT COUNT(*) AS Cnt FROM Items WHERE HitVerbs LIKE '%[%]%'
 if ($c -eq 0) { Pass "no placeholder left in weapon verbs" } else { Fail "$c items have a placeholder in their weapon verbs" }
 if ($hasSpell) {
   # the sign of an ability decides its word, as the engine applies it: the rows of one spell carry that spell's words
+  # HPRegen / ManaRgn of 0: the spell's rolled value on the stock engine (counts when the top of the range, with
+  # its level increase, is above 0), nothing on GreaterMUD (Info.Legit = 2)
+  $gmud = $false
+  $inf = @(Q $cnNew "SELECT * FROM Info")
+  if ($inf.Count -gt 0) { $gmud = ([string]$inf[0]["Legit"] -eq "2") }
   $sign = @{}
   foreach ($sp in @(Q $cnNew "SELECT * FROM Spells")) {
-    $s = @{}; foreach ($a in 1,17,18,123,145,150) { $s["has$a"] = $false; $s["sum$a"] = 0 }
-    for ($i=0; $i -lt 10; $i++) { $a = [int]$sp["Abil-$i"]; if ($s.ContainsKey("has$a")) { $s["has$a"] = $true; $s["sum$a"] += [int]$sp["AbilVal-$i"] } }
+    $s = @{}; foreach ($a in 1,17,18,123,145,150) { $s["has$a"] = $false; $s["sum$a"] = 0; $s["zero$a"] = $false }
+    for ($i=0; $i -lt 10; $i++) { $a = [int]$sp["Abil-$i"]; if ($s.ContainsKey("has$a")) { $s["has$a"] = $true; $s["sum$a"] += [int]$sp["AbilVal-$i"]; if ([int]$sp["AbilVal-$i"] -eq 0) { $s["zero$a"] = $true } } }
     $s["mend"] = ($s.has18 -and $s.sum18 -ge 0) -or ($s.has1 -and $s.sum1 -lt 0) -or ($s.has17 -and $s.sum17 -lt 0)
+    $top = [int]$sp["MaxBase"]
+    if ([int]$sp["MaxInc"] -gt 0 -and [int]$sp["MaxIncLVLs"] -gt 0) { if ([int]$sp["Cap"] -lt 1) { $top = 1 } else { $top += [math]::Floor([int]$sp["MaxInc"] * [int]$sp["Cap"] / [int]$sp["MaxIncLVLs"]) } }
+    foreach ($a in 123,145) { $s["gives$a"] = ($s["sum$a"] -gt 0) -or ($s["zero$a"] -and -not $gmud -and $top -gt 0) }
     $sign[[string]$sp["Number"]] = $s
   }
   $badSign = 0
   foreach ($r in $allRows) {
     if ($r.Spell -le 0 -or -not $sign.ContainsKey([string]$r.Spell)) { continue }
     $s = $sign[[string]$r.Spell]; $w = @(([string]$r.Effects).Split(",")); $why = ""
-    if ($w -contains "HPRegen" -and $s.sum123 -le 0) { $why = "HPRegen with HPRegen $($s.sum123)" }
-    elseif ($w -contains "ManaRegen" -and $s.sum145 -le 0) { $why = "ManaRegen with ManaRgn $($s.sum145)" }
+    if ($w -contains "HPRegen" -and -not $s.gives123) { $why = "HPRegen with HPRegen $($s.sum123)" }
+    elseif ($w -contains "ManaRegen" -and -not $s.gives145) { $why = "ManaRegen with ManaRgn $($s.sum145)" }
     elseif ($w -contains "ManaHeal" -and $s.sum150 -lt 0) { $why = "ManaHeal with HealMana $($s.sum150)" }
     elseif (($w -contains "Heal" -or $w -contains "HealOverTime") -and -not $s.mend) { $why = "Heal without a heal (Heal $($s.sum18))" }
     if ($why -ne "") { $badSign++; if ($badSign -le 5) { Write-Output ("      spell {0} '{1}': {2}" -f $r.Spell, $r.Name, $why) } }
@@ -245,7 +258,7 @@ ExpectNone "ice shield (monster-only, magery type) has no named row" "SELECT COU
 Expect "acid rain effect row (hostile spell: Name = Msg)" "SELECT * FROM Messages WHERE [Msg]='You are covered in acid!' AND Kind='Self'" { param($r) ($r.Name -eq $r.Msg -or $r.Msg.EndsWith($r.Name + " for {dmg} damage!") -or $r.Msg.EndsWith($r.Name + " {dmg} damage!")) -and $r.EndMsg -eq "The acid covering you dries up." -and $r.Effects -match "DamageOverTime" }
 Expect "poison Poisoned (Name = Msg)" "SELECT * FROM Messages WHERE [Msg]='You feel ill.' AND Kind='Self'" { param($r) ($r.Name -eq $r.Msg -or $r.Msg.EndsWith($r.Name + " for {dmg} damage!") -or $r.Msg.EndsWith($r.Name + " {dmg} damage!")) -and $r.Effects -match "Poisoned" }
 Expect "magic missile Cast"      "SELECT * FROM Messages WHERE [Name]='magic missile' AND Kind='Cast'" { param($r) $r.Msg -eq "You fire a magic missile at {target} for {dmg} damage!" }
-Expect "magic missile incoming line exported (several words between {source} and you: not standard)" "SELECT * FROM Messages WHERE [Msg]='{source} fires a magic missile at you for {dmg} damage!'" { param($r) $r.Kind -eq "Self" }
+ExpectNone "magic missile incoming line is standard (contains 'you for {dmg} damage')" "SELECT COUNT(*) AS Cnt FROM Messages WHERE [Msg]='{source} fires a magic missile at you for {dmg} damage!'"
 Expect "greater healing rain keeps its standard cast line (player spell)" "SELECT * FROM Messages WHERE Kind='Cast' AND [Name]='greater healing rain'" { param($r) $r.Msg -like "You cast greater healing rain on*" }
 Expect "fumble once, Name = Msg"  "SELECT * FROM Messages WHERE [Msg]='You fumble in confusion!'"      { param($r) $r.Effects -eq "Fail" -and ($r.Name -eq $r.Msg -or $r.Msg.EndsWith($r.Name + " for {dmg} damage!") -or $r.Msg.EndsWith($r.Name + " {dmg} damage!")) }
 $fumbles = Count $cnNew "SELECT COUNT(*) AS Cnt FROM Messages WHERE [Msg]='You fumble in confusion!'"
@@ -253,7 +266,7 @@ if ($fumbles -eq 1) { Pass "fumble appears only once" } else { Fail "fumble appe
 $flat = Count $cnNew "SELECT COUNT(*) AS Cnt FROM Messages WHERE [Msg]='You are flat on your back!'"
 if ($flat -eq 1) { Pass "knockdown status appears once (effects merged)" } else { Fail "knockdown status appears $flat times" }
 # gaze of luck: one row per spell (duplicates are covered by the duplicate-row check)
-Expect "lightning hit line exported (no source: not standard)" "SELECT * FROM Messages WHERE [Msg]='Lightning strikes you for {dmg} damage!'" { param($r) $r.Kind -eq "Self" }
+ExpectNone "lightning hit line is standard (contains 'you for {dmg} damage')" "SELECT COUNT(*) AS Cnt FROM Messages WHERE [Msg]='Lightning strikes you for {dmg} damage!'"
 Expect "stunned merged Fail (Name = Msg)" "SELECT * FROM Messages WHERE Kind='Self' AND [Msg]='You are stunned!'" { param($r) ($r.Name -eq $r.Msg -or $r.Msg.EndsWith($r.Name + " for {dmg} damage!") -or $r.Msg.EndsWith($r.Name + " {dmg} damage!")) -and $r.Effects -match "Fail" -and $r.Effects -match "Confused" }
 $stun = Count $cnNew "SELECT COUNT(*) AS Cnt FROM Messages WHERE [Msg]='You are stunned!'"
 if ($stun -le 2) { Pass "stunned text appears at most twice (one with an EndMsg, one without)" } else { Fail "stunned text appears $stun times" }
@@ -270,11 +283,13 @@ Expect "hold person Held (Name = Msg)" "SELECT * FROM Messages WHERE [Msg]='Your
 Expect "a death text row exists (Other, Death)" "SELECT TOP 1 * FROM Messages WHERE Kind='Other' AND Effects='Death'" { param($r) $r.Msg -ne "" }
 ExpectNone "no death text for monsters worth 1 exp or less (practice dummy)" "SELECT COUNT(*) AS Cnt FROM Messages WHERE [Name]='practice dummy'"
 ExpectNone "no death text for monsters under 101 exp (giant rat, 9 exp)" "SELECT COUNT(*) AS Cnt FROM Messages WHERE [Msg] LIKE 'The giant rat falls to the ground%'"
-# several words between the monster and its target: not standard, so the hit is exported (as an Other row with
-# {target}, whose "you" form drops a Self row with the same text)
-Expect "lashworm hit exported (not the one-verb standard shape)" "SELECT * FROM Messages WHERE [Msg] LIKE '%darts forward and bites % for {dmg} damage!'" { param($r) $r.Effects -eq "Damage,Monster" }
+# "you for {dmg} damage" / "{target} for {dmg} damage" anywhere in a hit line is standard, however many words
+# come before it (R2.20)
+ExpectNone "lashworm hit on me is standard (contains 'you for {dmg} damage')" "SELECT COUNT(*) AS Cnt FROM Messages WHERE [Msg] LIKE '%darts forward and bites you for {dmg} damage!'"
+ExpectNone "lashworm hit on other is standard (contains '{target} for {dmg} damage')" "SELECT COUNT(*) AS Cnt FROM Messages WHERE Kind='Other' AND [Msg] LIKE '%darts forward and bites {target} for {dmg} damage!'"
 Expect "filthbug hit on me (non-standard phrase)" "SELECT * FROM Messages WHERE Kind='Self' AND [Msg] LIKE '%claws you with its pincers%'" { param($r) $r.Msg -eq "The {source} claws you with its pincers for {dmg} damage!" -and $r.Name -eq "claws you with its pincers" -and $r.Effects -eq "Damage,Monster" }
-Expect "arrow trap row"          "SELECT * FROM Messages WHERE Effects='Damage,Trap' AND [Msg] LIKE 'An arrow shoots out of the wall%'" { param($r) $r.Kind -eq "Self" -and $r.Name -ne "" }
+# the arrow trap's trigger and failed-disarm lines are the same text, so the row has no Disarm (R2.20)
+Expect "arrow trap row (no Disarm: also a trigger line)" "SELECT * FROM Messages WHERE Effects='Damage,Trap' AND [Msg] LIKE 'An arrow shoots out of the wall%'" { param($r) $r.Kind -eq "Self" -and $r.Name -ne "" }
 ExpectNone "you-form of a monster hit on another is dropped" "SELECT COUNT(*) AS Cnt FROM Messages WHERE Kind='Self' AND [Msg]='The {source} pounds you with its fist for {dmg} damage!'"
 Expect "black wind cast line without an amount (Cast, named)" "SELECT * FROM Messages WHERE Kind='Cast' AND [Name]='black wind'" { param($r) $r.Msg -eq "A cool wind blows throughout the room!" }
 Expect "annointed hands start line stands in for its standard cast line" "SELECT * FROM Messages WHERE Kind='Cast' AND [Name]='annointed hands'" { param($r) $r.Msg -eq "You lay hands on {target}." }
