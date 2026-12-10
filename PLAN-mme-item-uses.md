@@ -7,6 +7,10 @@ changes how 3.1 names rows.** The code is in `modMMEMessages.bas` (`ItemSpellLis
 `NewUseCode`, `UseCodeWords`, `UseCodeFree`, and the `ExportItems` / `CreateTables` / `HasCurrentSchema` /
 filler-row changes).
 
+**2026-12-10 (R2.11 below, from `PLAN-mme-messages-export.md` R2.19):** `UseSpells` and `HitSpells` are no
+longer exported, and `UseCode` is one code per item instead of one per name. The sections below describe
+the earlier design where they differ.
+
 ## 1. Goal and constraints
 
 A client must be able to tell, for every item, what using it does, what hitting with it can do, how to
@@ -310,3 +314,22 @@ Re-exported with the Revision 2 build; `verify-mme-messages.ps1` passes on both.
   taught by a scroll but not marked Learnable, which NMR counts as player-castable, as documented).
 - Docs: the notes' standard-formats intro and generic 4.4 still described per-item cast lines; corrected.
 - Not run yet: updating an existing export (rename one item, update the MDB, check the other codes stay).
+
+## R2.11 Owner decisions after MegaMMUD's findings (2026-12-10)
+
+From MegaMMUD's first import of the exports (`MME_MESSAGES_NMR_FINDINGS.md`, MegaMud2 repo, findings 6.2,
+7.1 item 2 and 7.2); the Messages side is `PLAN-mme-messages-export.md` R2.19.
+
+- **`UseSpells` / `HitSpells` dropped.** MegaMMUD compared them with the item abilities and found no
+  difference on 1,950 / 2,748 / 3,178 items (stock, Paradigm, MudRev), and does not read them. Clients
+  decode `Abil-n` / `AbilVal-n` themselves (generic handoff 5.2). `ItemSpellLists` stays: the Messages pass
+  uses it for item-cast spells and `ExportItems` for "has a use spell". `CreateTables` no longer creates
+  the columns; updating an export made by an earlier 1.8.4 build that has them writes `Chr(0)` into them
+  (`ItemsHasOldSpellLists`), so a new row cannot fail on them and no stale list is left behind.
+- **One `UseCode` per item.** Items with the same name no longer share a code: the codes are owned by item
+  number (`dictUseCodeOwner`), and in item-number order the lower-numbered item keeps the natural code.
+  Updating an export keeps an item's code while its number and name are unchanged
+  (`dictUseCodeKept`, keyed by number and lower-case name); where an older export gave several items one
+  code, the lowest-numbered one keeps it. `HasCurrentSchema` is unchanged (it does not need the dropped
+  columns).
+- Not run yet: a build and export with these changes, and the verify script against it.

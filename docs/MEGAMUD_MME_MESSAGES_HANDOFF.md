@@ -4,7 +4,10 @@ Status: current as of 2026-10-19 for the MegaMud facts (NMR branch `261018-messa
 MegaMud 3.x branch `@syntax53/feature/260926-sqlite-migration` as of commit 5e0b703e). Split on
 2026-11-01: the client-neutral description of the table moved to `docs/MME_MESSAGES_HANDOFF.md`. Item uses
 (section 9.1) added on NMR branch `261101-item-messages`, then updated there for one row per spell
-(`Messages.Spell`; item rows are no longer written per item).
+(`Messages.Spell`; item rows are no longer written per item). 2026-12-09: the trap rows of section 7 split
+on NMR's new `Disarm` marker, after MegaMMUD's `MME_MESSAGES_NMR_FINDINGS.md`. 2026-12-10, after the same
+findings: NMR no longer exports Chase / CheckRoom rows, "You cast <own name>" lines without an amount, or
+`UseSpells` / `HitSpells`, and gives every usable item its own `UseCode` (sections 7, 8.4, 9.1, 10-12).
 
 This is the MegaMud companion to `docs/MME_MESSAGES_HANDOFF.md`. That document covers the table itself:
 how NMR builds each row, the columns, kinds, names, tokens and effects, and how to match lines. **Read it
@@ -104,7 +107,7 @@ copying a spell's rows under the names of the items that cast it (9.1). NMR spel
 | `szMsg2` | `EndMsg` on `Self` rows; empty otherwise. Never contains a token (verified on stock), which matters because `ParseWornOff` has no wildcards. Max 69 on stock. | MME |
 | `szReply` | Never from NMR. Keep the stored value. | user |
 | `wEffects` | Section 7, plus the stored `ME_DISABLED`, `ME_ANYPOS`, `ME_CHECKANY` bits. | mixed |
-| `iAction` | `MA_CHECKROOM` for CheckRoom (and Death, if adopted); otherwise keep the stored value, `MA_IGNORE` for a new record. `MA_WAITITOFF`, `MA_RESTHPS`, `MA_RESTMANA`, `MA_RUN`, `MA_HANGUP` are user policy: never set them from NMR. | mixed |
+| `iAction` | `MA_CHECKROOM` for Death rows, if adopted (O5); otherwise keep the stored value, `MA_IGNORE` for a new record. `MA_WAITITOFF`, `MA_RESTHPS`, `MA_RESTMANA`, `MA_RUN`, `MA_HANGUP` are user policy: never set them from NMR. | mixed |
 
 Kind decides the shape: Cast and Other rows never have a `szMsg2`; only Self rows with an `EndMsg` do.
 `Spell` has no `MSGREC` field: the import uses it to copy item rows (9.1) and stores nothing from it.
@@ -121,7 +124,7 @@ What each token means: generic 3.3 and 4.3.
 | `{target}` | `{target}` | |
 | `{dmg}` | `{dmg}` | Read with `atoi`, which also covers the monster-hit-on-another line where the engine prints the amount through a string placeholder. |
 | `{attacker}` | `{target}` | Only on damage-shield rows: the creature your shield or spikes hit (10 stock rows). MegaMud has no `{attacker}`; as-is it would still match, uncaptured, but `{target}` is the damage's target. |
-| `{?}` | leave, or `{1}` | A placeholder NMR could not identify (0 on stock). Matches as a wildcard either way. |
+| `{?}` | leave, or `{1}` | A placeholder NMR could not identify, or a `%s` that would only get the amount (a few on stock since 2026-12-09, generic 3.3). Matches as a wildcard either way. |
 
 **The "you" forms.** NMR drops a Self line that is the "you" form of a Cast or Other line (generic 3.8);
 clients are told to accept "you"/"your" for `{target}`. In MegaMud a `{target}` wildcard does match "you",
@@ -140,7 +143,7 @@ matched).
 **Rules first:**
 - **Cast rows: `wEffects` 0, always.** Their effects describe the target. Stock: 110 of 110 matched Cast
   rows are 0. MegaMud credits them by name (section 4).
-- **Other rows: no status bits.** They are about someone else. Only `ME_CHASEMSG` and the actions below.
+- **Other rows: no status bits.** They are about someone else. Only the Death action below.
 - **Status bits (`ME_STATUS` in `MESSAGES.C`) only on Self rows with an `EndMsg`.** Without a `szMsg2`
   nothing turns the bit off again until a reset or `stat`.
 
@@ -157,14 +160,17 @@ matched).
 | HealOverTime | none, or `ME_REGENING` when HPRegen is also present | 3 of 14 |
 | ManaRegen | `ME_FLUXING` | 6 of 13 |
 | Fail (Self, no EndMsg) | `ME_FAILED` | `Afraid` and `fumble` are 0x2002 |
-| Trap (Self, no EndMsg) | `ME_FAILED` | 11 of 11. MegaMud's trap records are disarm failures, and `ME_FAILED` ends a disarm attempt (`bDisarmed`). NMR's trap rows also include the lines printed when a trap fires as you walk through; `ME_FAILED` on those also clears the current action. |
-| Chase (Other) | `ME_CHASEMSG` | 78 of 78. NMR does not export the follow command (`szReply`, e.g. "go alley"); see 8.4. |
-| CheckRoom (Other) | `iAction` = `MA_CHECKROOM`, `wEffects` 0 | 31 of 32 |
+| Trap with Disarm (Self, no EndMsg) | `ME_FAILED` | 11 of 11. MegaMud's trap records are disarm failures, and `ME_FAILED` ends a disarm attempt (`bDisarmed`). Since 2026-12-09 NMR marks those lines `Disarm`. |
+| Trap without Disarm (Self, no EndMsg) | 0 | The line a trap prints when it fires on someone walking through; `ME_FAILED` there would clear the current action. |
 | Death (Other) | suggest `iAction` = `MA_CHECKROOM` | stock `obsidian statue death` / `Statue death` are 0000 with action 1 |
 | Mute, Drain, DamageShield, Damage, Heal, ManaHeal, ManaSteal, Cure, RoomSpell, Monster | 0 | Mute 4 of 4, Drain 10 of 10, DamageShield 7 of 7, one-off Damage 115 of 128 |
 
 `ME_CHECKANY` (conversation lines) and `ME_ANYPOS` have no NMR counterpart: NMR text is the whole line from
 its start, so a new record needs neither.
+
+Test builds of NMR before 2026-12-10 also wrote 78 Chase rows (stock: `ME_CHASEMSG`, 78 of 78) and 29
+CheckRoom rows (stock: `MA_CHECKROOM`, 31 of 32) in MegaMUD's stock wording. They are no longer exported
+(8.4); `Chase` and `CheckRoom` are not in the effects vocabulary any more.
 
 ---
 
@@ -209,12 +215,12 @@ overriding in the merged view.
 
 ### 8.4 Rows to treat specially
 
-- **Chase rows** are useless without a follow command, which NMR does not have. Import a Chase row only
-  when it marries a stored chase record, and keep that record's reply. Alternatively, insert it with
-  `ME_DISABLED` so the user can add the command. MegaMud only sends a non-empty reply, so an empty one is
-  inert either way.
-- **Chase and CheckRoom rows are realm-independent**: NMR writes the same 107 lines in every export, in the
-  stock game's wording. Most already exist in the stock Default data.
+- **Chase and monster-entrance lines** are not exported (since 2026-12-10). They were the same 107 lines
+  in every export, in MegaMUD's stock wording, which the stock Default data already has with its follow
+  commands. Keep MegaMud's own records for them.
+- **"You cast / invoke / sing <the spell's own name> ..." lines without an amount** are not exported
+  (since 2026-12-10): MegaMud reads them by the spell name in the line (`ParseSpells`). A cast line with
+  an amount, or one that does not name the spell, is still a Cast row.
 - **Monster-only status rows** are nameless (realm-wide text). The same text may also exist under a player
   spell's name, e.g. "You feel resistant to cold!" as `resist cold`, while stock MegaMud also has it under
   `ice shield`. Both are legitimate.
@@ -261,22 +267,27 @@ classes and monsters that cast it. The `Items` columns give the import what it n
 
 - **Which items**: every item with a `UseCode`. Items that only cast on hit have none and need no record.
 - **Name and command**: `Items.Name` (29 characters, fits `szName`) and `UseCode` (`#` plus up to 4
-  letters, 5 characters in all). Items with exactly the same name share a code.
-- **Stats**: the `Spells` row of the first number in `UseSpells` (rarely more than one; food and drink
-  often have two).
-- **Key**: `Items.Number`, not the code (a code changes when the item is renamed). MegaMud assigns its own
+  letters, 5 characters in all). Every item has its own code, also items with the same name (since
+  2026-12-10; before, they shared one).
+- **Its spells**: decoded from the item's `Abil-n` / `AbilVal-n` (generic 5.2): a `CastsSp` (43) is a use
+  spell, or an on-hit spell when a `%Spell` (114) comes before it. NMR's `UseSpells` / `HitSpells` columns
+  held the same and were dropped on 2026-12-10 (MegaMMUD found 0 differences on three realms).
+- **Stats**: the `Spells` row of the first use spell (rarely more than one; food and drink often have two).
+- **Key**: `Items.Number`, not the code (a code changes when the item is renamed, and a new export can give
+  an item another code, generic 5.3). MegaMud assigns its own
   record number and keeps an item-number map, like the ownership options in 8.5, so a re-import updates
   the same record and the user's edits to it survive.
 - **Messages**: NMR writes a spell's rows once, under the spell's name and number (`Messages.Spell`), not
   per item (generic 3.4). MegaMud credits by name (section 4), so the import copies them: for each item,
-  take the rows whose `Spell` is in the item's `UseSpells` or `HitSpells`, or reached from those through
+  take the rows whose `Spell` is one of the item's use or on-hit spells, or reached from those through
   EndCast (generic 5.4), and add them again under the item's name. Copy the Cast rows; copy the named Self
   rows too if MegaMud should tie the item's effects to it (the per-item export of 2026-11-01 did both).
   Keep the spell-named originals: the classes and monsters that cast the spell need them. Then marry the
   copies like any other row (8.2): they find stock records such as `glass orb` and `shimmering longsword`.
-- **Use or on hit**: a copy from `UseSpells` confirms a use, credited when the item record has the same
-  name. A copy from `HitSpells` is what the weapon proc prints; `FindItem (pmm, pmm->szMsgMatch)` checks it
-  against the current weapon (section 4). On-hit spells need no item-use record, only the copied rows.
+- **Use or on hit**: a copy from a use spell confirms a use, credited when the item record has the same
+  name. A copy from an on-hit spell is what the weapon proc prints; `FindItem (pmm, pmm->szMsgMatch)`
+  checks it against the current weapon (section 4). On-hit spells need no item-use record, only the
+  copied rows.
 - **Ownership**: the copies are import-made records like the rest (8.5). Rebuild them on every import,
   since an item can change its spells.
 
@@ -310,7 +321,8 @@ generic 6.
   NMR lines. Decide whether the stored record absorbs them (then insert nothing) or stays and the rest are
   inserted. Inserting is harmless: all of them fire.
 - **NMR leaves out the engine's standard forms** (generic 3.6), except the cast line of a player or item
-  spell. MegaMud parses those in code, so nothing changes there.
+  spell; of those it leaves out only a "You cast <own name>" line without an amount. MegaMud parses all
+  of these in code, so nothing changes there.
 - **Item lines are under the spell's name.** Without the copies of 9.1, an item's lines credit the spell,
   not the item, and the weapon-proc check in section 4 never matches.
 - **Engine strings that are not in the data**: "You have N lives left." (`check_kill_user`), "You feel your
@@ -328,17 +340,19 @@ generic 6.
 | O3 | On a married stock or user record, change nothing, or also adopt NMR's case-corrected name and fill in empty status bits? | Adopt the name only when it differs just by case; fill bits only when they are 0. |
 | O4 | Fear mapping (no stock consensus). | `ME_NOATTACK`, or leave 0 and let the user set it. |
 | O5 | Death rows: `MA_CHECKROOM`, or ignore? | `MA_CHECKROOM` (stock precedent). |
-| O6 | Chase rows with no stored counterpart: skip, or insert disabled? | Skip. |
+| O6 | Chase rows with no stored counterpart: skip, or insert disabled? | Settled 2026-12-10: NMR no longer exports Chase rows (8.4). |
 | O7 | "your" variants for the 16 "{target}'s" rows (6). | Add them. |
-| O8 | Item uses and weapon verbs (9). | Build item-use records from `UseCode` / `UseSpells`, keyed by item number, and copy the spells' Messages rows under the item names (9.1). Skip the verbs until a feature needs them. |
+| O8 | Item uses and weapon verbs (9). | Build item-use records from `UseCode` and the item's use spells (generic 5.2), keyed by item number, and copy the spells' Messages rows under the item names (9.1). Skip the verbs until a feature needs them. |
 
 ---
 
 ## 12. Checking an implementation
 
 - **On stock data**: `TestData/Stock111p/Messages.db` holds the stock records. With the item copies of
-  9.1, about 500 of the 612 stock records should marry a stock v1.11p NMR export. NMR's audit of that pair is
-  in the NMR repository (`docs/megamud-stock-audit.txt`, a local file, with per-record message numbers).
+  9.1, about 500 of the 612 stock records married a stock v1.11p NMR export made before 2026-12-10; about
+  109 of those were chase and entrance records, which no longer have an NMR row (8.4). NMR's audit of
+  that pair is in the NMR repository (`docs/megamud-stock-audit.txt`, a local file, with per-record
+  message numbers).
 - **Idempotence**: importing the same MDB twice must leave `Default\Messages.db` byte-for-byte unchanged,
   the same rule the other types follow.
 - **Spot checks** (all stock v1.11p; more context in generic 4.9):
@@ -349,10 +363,8 @@ generic 6.
 | `black wind` | Cast | "A cool wind blows throughout the room!" |
 | `annointed hands` | Cast | "You lay hands on {target}." |
 | `agony` | Cast | "You cast agony on {target} for {dmg} damage!" |
-| `jade amulet` | Cast, `Spell` 156 | "You rub your jade amulet!" (spell 156 has the item's name; the item `jade amulet` has a `UseCode` and `UseSpells` `156`) |
+| `jade amulet` | Cast, `Spell` 156 | "You rub your jade amulet!" (spell 156 has the item's name; the item `jade amulet` has a `UseCode` and casts 156 when used) |
 | `food` | Cast, `Spell` 316 | "You feel a little better." (one row; the copies of 9.1 put it under each food item: `iron ration`, `roast mutton`, ...) |
 | `spiked shield` | Self | "The shield spike stabs {attacker} for {dmg} damage!" (becomes `{target}`) |
-| (realm-wide) | Chase | "{target} slips into the dark alley." |
-| (realm-wide) | CheckRoom | "A moss zombie rises from the ground!" |
 
 - NMR's own check of an export is `docs/verify-mme-messages.ps1` (32-bit PowerShell, Jet).

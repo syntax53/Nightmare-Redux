@@ -685,8 +685,8 @@ Dim sDefaultExcludeNote() As String
 Dim dictLairInfo As New Dictionary
 Dim dictTBCastSpells As Dictionary 'spells textblocks cast (not teach), for the Messages pass; "Casted By" can be truncated
 Dim dictRefItems As Dictionary 'items a textblock or room exit references, for AddReferencedInvisItems
-Dim dictUseCodeOwner As Dictionary 'UseCode -> lower-case name of the item(s) it belongs to, for ExportItems
-Dim dictUseCodeByName As Dictionary 'lower-case item name -> its UseCode, for ExportItems
+Dim dictUseCodeOwner As Dictionary 'UseCode -> number (as a string) of the item it belongs to, for ExportItems
+Dim dictUseCodeKept As Dictionary 'item number & vbTab & lower-case name -> the code an updated export holds for it
 Private Type LairInfoType
     sGroupIndex As String
     sMobList As String
@@ -2131,8 +2131,10 @@ If chkOnly(0).Value = 1 Then
         tabItems.Fields("HitVerbsOther") = Chr(0)
         tabItems.Fields("MissVerbs") = Chr(0)
         tabItems.Fields("UseCode") = Chr(0)
-        tabItems.Fields("UseSpells") = Chr(0)
-        tabItems.Fields("HitSpells") = Chr(0)
+        If ItemsHasOldSpellLists Then
+            tabItems.Fields("UseSpells") = Chr(0)
+            tabItems.Fields("HitSpells") = Chr(0)
+        End If
         
         For x = 0 To 9
             tabItems.Fields("ClassRest-" & x) = 0
@@ -5481,7 +5483,7 @@ End Function
 
 Private Sub ExportItems()
 Dim nStatus As Integer, recnum As Long
-Dim x As Long, sUse As String, sHit As String
+Dim x As Long, sUse As String, sHit As String, bOldLists As Boolean
 
 recnum = 1
 nStatus = BTRCALL(BGETFIRST, ItemPosBlock, Itemdatabuf, Len(Itemdatabuf), ByVal ItemKeyBuffer, KEY_BUF_LEN, 0)
@@ -5491,6 +5493,7 @@ If Not nStatus = 0 Then
 End If
 
 Call PrepareUseCodes
+bOldLists = ItemsHasOldSpellLists
 
 lblPanel(0).Caption = "w" & strDatCallLetters & "item2.dat"
 lblPanel(1).Caption = recnum
@@ -5560,19 +5563,16 @@ Do While nStatus = 0 And bStopExport = False
         tabItems.Fields("HitVerbsOther") = Chr(0)
         tabItems.Fields("MissVerbs") = Chr(0)
     End If
-    'spells cast when used / on hit (decoded from the ability slots); only usable items get a command code
+    'only items with a spell cast on use (decoded from the ability slots) get a command code
     Call ItemSpellLists(sUse, sHit)
     If sUse = "" Then
         tabItems.Fields("UseCode") = Chr(0)
-        tabItems.Fields("UseSpells") = Chr(0)
     Else
-        tabItems.Fields("UseCode") = ItemUseCode(ClipNull(Itemrec.Name))
-        tabItems.Fields("UseSpells") = Left(sUse, 120)
+        tabItems.Fields("UseCode") = ItemUseCode(Itemrec.Number, ClipNull(Itemrec.Name))
     End If
-    If sHit = "" Then
+    If bOldLists Then
+        tabItems.Fields("UseSpells") = Chr(0)
         tabItems.Fields("HitSpells") = Chr(0)
-    Else
-        tabItems.Fields("HitSpells") = Left(sHit, 120)
     End If
     
     For x = 0 To 9
@@ -5601,32 +5601,55 @@ Do While nStatus = 0 And bStopExport = False
 Loop
 
 Set dictUseCodeOwner = Nothing
-Set dictUseCodeByName = Nothing
+Set dictUseCodeKept = Nothing
 
 End Sub
 
-'UseCode bookkeeping for ExportItems. Updating an export keeps the codes it already holds, each for its item name:
-'they are reserved before any new code is made, so a new item cannot take an existing item's code.
+'True when the Items table still has the UseSpells / HitSpells columns, which an export made by a test build of
+'1.8.4 holds; updating such an export blanks them.
+Private Function ItemsHasOldSpellLists() As Boolean
+Dim fld As DAO.field
+On Error GoTo notfound:
+
+ItemsHasOldSpellLists = False
+Set fld = tabItems.Fields("UseSpells")
+Set fld = tabItems.Fields("HitSpells")
+Set fld = Nothing
+ItemsHasOldSpellLists = True
+Exit Function
+
+notfound:
+If Not Err.Number = 3265 Then Call HandleError("ItemsHasOldSpellLists")
+Set fld = Nothing
+ItemsHasOldSpellLists = False
+End Function
+
+'UseCode bookkeeping for ExportItems. Updating an export keeps the code each item already holds while its name is
+'unchanged: the codes are reserved (by item number) before any new code is made, so a new item cannot take one.
 Private Sub PrepareUseCodes()
-Dim sCode As String, sLName As String
+Dim sCode As String, sLName As String, sNum As String
 On Error GoTo error:
 
 Set dictUseCodeOwner = New Dictionary
 dictUseCodeOwner.CompareMode = vbBinaryCompare
-Set dictUseCodeByName = New Dictionary
-dictUseCodeByName.CompareMode = vbBinaryCompare
+Set dictUseCodeKept = New Dictionary
+dictUseCodeKept.CompareMode = vbBinaryCompare
 
 If bUpdateExistingADB = False Then Exit Sub
 If tabItems.RecordCount = 0 Then Exit Sub
 
+'number order, so of two items holding the same code (an export made when items of one name shared it) the
+'lower-numbered one keeps it
+tabItems.Index = "pkItems"
 tabItems.MoveFirst
 Do While Not tabItems.EOF
     sCode = LCase(Trim(Replace(tabItems.Fields("UseCode") & "", Chr(0), "")))
     If Len(sCode) >= 2 And Len(sCode) <= 5 And Left(sCode, 1) = "#" Then
+        sNum = CStr(tabItems.Fields("Number"))
         sLName = LCase(Trim(Replace(tabItems.Fields("Name") & "", Chr(0), "")))
-        If Not sLName = "" And Not dictUseCodeOwner.Exists(sCode) And Not dictUseCodeByName.Exists(sLName) Then
-            dictUseCodeOwner.add sCode, sLName
-            dictUseCodeByName.add sLName, sCode
+        If Not dictUseCodeOwner.Exists(sCode) Then
+            dictUseCodeOwner.add sCode, sNum
+            dictUseCodeKept.add sNum & vbTab & sLName, sCode
         End If
     End If
     tabItems.MoveNext
@@ -5637,21 +5660,21 @@ error:
 Call HandleError("PrepareUseCodes")
 End Sub
 
-'The UseCode of an item with a use spell: "#" + up to 4 letters made from its name. Items with the same name
-'(case-insensitive) share one code; items come in number order, so the lower-numbered item keeps the natural code.
-Private Function ItemUseCode(ByVal sName As String) As String
-Dim sLName As String, sCode As String
+'The UseCode of item nNumber, which has a use spell: "#" + up to 4 letters made from its name, one code per item.
+'Items come in number order, so of two items with the same name the lower-numbered one gets the natural code.
+Private Function ItemUseCode(ByVal nNumber As Long, ByVal sName As String) As String
+Dim sNum As String, sLName As String, sCode As String
 On Error GoTo error:
 
+sNum = CStr(nNumber)
 sLName = LCase(Trim(sName))
-If dictUseCodeByName.Exists(sLName) Then
-    ItemUseCode = dictUseCodeByName.Item(sLName)
+If dictUseCodeKept.Exists(sNum & vbTab & sLName) Then
+    ItemUseCode = dictUseCodeKept.Item(sNum & vbTab & sLName)
     Exit Function
 End If
 
-sCode = "#" & NewUseCode(sName, sLName)
-dictUseCodeByName.add sLName, sCode
-If Not dictUseCodeOwner.Exists(sCode) Then dictUseCodeOwner.add sCode, sLName
+sCode = "#" & NewUseCode(sName, sNum)
+If Not dictUseCodeOwner.Exists(sCode) Then dictUseCodeOwner.add sCode, sNum
 ItemUseCode = sCode
 
 Exit Function
@@ -5660,11 +5683,11 @@ Call HandleError("ItemUseCode")
 ItemUseCode = Chr(0)
 End Function
 
-'A free code (without the "#") for an item name. First choice: one word = its first 4 letters; several words = the
-'initials, with the last initial replaced by the whole last word when there are fewer than 4, cut to 4. Taken by a
-'differently named item: the first 2, then 3 letters of the first word + the other initials + the last word, cut
+'A free code (without the "#") for item sNum named sName. First choice: one word = its first 4 letters; several
+'words = the initials, with the last initial replaced by the whole last word when there are fewer than 4, cut to 4.
+'Taken by another item: the first 2, then 3 letters of the first word + the other initials + the last word, cut
 'to 4; then any 4 letters of the name in order starting with its first letter; digits only when all are taken.
-Private Function NewUseCode(ByVal sName As String, ByVal sLName As String) As String
+Private Function NewUseCode(ByVal sName As String, ByVal sNum As String) As String
 Dim sWords() As String, nWords As Long, sIni As String, sMid As String, sFirst As String, sCode As String
 Dim sAll As String, nLen As Long, i As Long, j As Long, k As Long, n As Long, x As Long
 On Error GoTo error:
@@ -5684,7 +5707,7 @@ Else
         sFirst = Left(Left(sIni, Len(sIni) - 1) & sWords(nWords - 1), 4)
     End If
 End If
-If UseCodeFree(sFirst, sLName) Then
+If UseCodeFree(sFirst, sNum) Then
     NewUseCode = sFirst
     Exit Function
 End If
@@ -5693,7 +5716,7 @@ If nWords > 1 Then
     sMid = Mid(sIni, 2, Len(sIni) - 2)
     For k = 2 To 3
         sCode = Left(Left(sWords(0), k) & sMid & sWords(nWords - 1), 4)
-        If UseCodeFree(sCode, sLName) Then
+        If UseCodeFree(sCode, sNum) Then
             NewUseCode = sCode
             Exit Function
         End If
@@ -5708,7 +5731,7 @@ For i = 2 To nLen
     For j = i + 1 To nLen
         For k = j + 1 To nLen
             sCode = Left(sAll, 1) & Mid(sAll, i, 1) & Mid(sAll, j, 1) & Mid(sAll, k, 1)
-            If UseCodeFree(sCode, sLName) Then
+            If UseCodeFree(sCode, sNum) Then
                 NewUseCode = sCode
                 Exit Function
             End If
@@ -5719,7 +5742,7 @@ Next i
 n = 2
 Do
     sCode = Left(sFirst, 4 - Len(CStr(n))) & CStr(n)
-    If UseCodeFree(sCode, sLName) Then Exit Do
+    If UseCodeFree(sCode, sNum) Then Exit Do
     n = n + 1
 Loop Until n > 9999
 NewUseCode = sCode
@@ -5783,13 +5806,13 @@ Call HandleError("UseCodeWords")
 UseCodeWords = 0
 End Function
 
-'True when sCode (without the "#") is unused, or already belongs to the same item name
-Private Function UseCodeFree(ByVal sCode As String, ByVal sLName As String) As Boolean
+'True when sCode (without the "#") is unused, or already belongs to item sNum
+Private Function UseCodeFree(ByVal sCode As String, ByVal sNum As String) As Boolean
 On Error GoTo error:
 
 UseCodeFree = True
 If dictUseCodeOwner.Exists("#" & sCode) Then
-    If Not dictUseCodeOwner.Item("#" & sCode) = sLName Then UseCodeFree = False
+    If Not dictUseCodeOwner.Item("#" & sCode) = sNum Then UseCodeFree = False
 End If
 
 Exit Function
@@ -5798,9 +5821,11 @@ Call HandleError("UseCodeFree")
 UseCodeFree = False
 End Function
 
+'A weapon's verb line ("|"-separated alternatives) for HitVerbs / HitVerbsOther / MissVerbs. A phrase ends where the
+'target begins, so an alternative that names it ("shoot an arrow at %s but miss") is cut before the placeholder.
 Private Function MsgLineOrNull(ByVal nMsg As Long, ByVal nLine As Integer) As String
 On Error GoTo error:
-Dim sTemp As String
+Dim sTemp As String, sParts() As String, sOut As String, sAlt As String, x As Long, nPos As Long, nPosD As Long
 
 MsgLineOrNull = Chr(0)
 If nMsg <= 1 Then Exit Function
@@ -5808,6 +5833,23 @@ If nMsg <= 1 Then Exit Function
 sTemp = GetMessages(nMsg, nLine)
 If sTemp = "none" Or sTemp = "MSG NOT IN DATABASE!" Then Exit Function
 sTemp = RTrim(StripControl(sTemp))
+If InStr(1, sTemp, "%", vbBinaryCompare) > 0 Then
+    sParts = Split(sTemp, "|")
+    sOut = ""
+    For x = 0 To UBound(sParts)
+        sAlt = sParts(x)
+        nPos = InStr(1, sAlt, "%s", vbBinaryCompare)
+        nPosD = InStr(1, sAlt, "%d", vbBinaryCompare)
+        If nPosD > 0 And (nPos = 0 Or nPosD < nPos) Then nPos = nPosD
+        If nPos > 0 Then sAlt = Left(sAlt, nPos - 1)
+        sAlt = Trim(sAlt)
+        If Not sAlt = "" Then
+            If Not sOut = "" Then sOut = sOut & "|"
+            sOut = sOut & sAlt
+        End If
+    Next x
+    sTemp = sOut
+End If
 If sTemp = "" Then Exit Function
 
 MsgLineOrNull = Left(sTemp, 74)
@@ -7292,8 +7334,6 @@ With tabNewItems
     .Columns.Append "HitVerbsOther", adVarWChar, 74
     .Columns.Append "MissVerbs", adVarWChar, 74
     .Columns.Append "UseCode", adVarWChar, 5
-    .Columns.Append "UseSpells", adVarWChar, 120
-    .Columns.Append "HitSpells", adVarWChar, 120
     
 End With
 catNewDB.Tables.Append tabNewItems

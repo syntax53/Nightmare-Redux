@@ -3,11 +3,11 @@ Option Base 0
 Option Explicit
 
 'MME export: builds the Messages table (client-relevant game message lines).
-'Spec: PLAN-mme-messages-export.md, "Revision 2" (R2.1-R2.18; later sections override earlier ones), and
+'Spec: PLAN-mme-messages-export.md, "Revision 2" (R2.1-R2.19; later sections override earlier ones), and
 'PLAN-mme-item-uses.md (use / on-hit item spells, EndCast chains; Revision 2: one row per spell, with its number).
 'Order: items (learnable / item-cast spell lists, item shields), EndCast chains of item spells, rooms (traps, room
-'and exit spells), spells, item shield rows, monsters, static rows (chase lines, monster entrances).
-'Kinds: Cast, Self, Other. Tokens: {source} {target} {dmg} {attacker}.
+'and exit spells), spells, item shield rows, monsters.
+'Kinds: Cast, Self, Other. Tokens: {source} {target} {dmg} {attacker} {?}.
 
 Private mFso As Scripting.FileSystemObject
 Private mLog As Scripting.TextStream
@@ -17,15 +17,20 @@ Private mnWarnings As Long
 Private mbLogBroken As Boolean
 Private mbFailed As Boolean
 Private mbGmud As Boolean
+Private mbNoKai As Boolean            '"Disable Kai Auto-Learning": kai spells are learned only where the realm teaches them
 Private mbHaveLearnable As Boolean    'dictLearn holds the export's Learnable spells (cross-referenced)
+
+'argument token for an amount the engine passes as text, so a %s prints it (monster hit line 2). A plain {dmg}
+'argument is a number, which only a %d prints. Both are written as {dmg}.
+Private Const TOK_DMG_TEXT As String = "{dmg:s}"
 
 'hard-coded (never exported) formats, applied to the substituted text
 Private mReP1 As Object    'own standard cast line
 Private mReP2 As Object    'standard incoming cast line
-Private mReP3 As Object    'standard incoming damage lines
+Private mReP3 As Object    'standard incoming damage lines (one-verb shape when a source is named)
 Private mReP4 As Object    'third-party damage observation / shield owner line
 Private mReP5 As Object    'standard monster hit on me
-Private mReP6 As Object    'standard monster hit on someone else
+Private mReP6 As Object    'standard monster hit on someone else (one verb)
 Private mReP7 As Object    'standard own cast line without an amount ("You cast/invoke/sing ...")
 
 'spells cast with the player as caster without the player choosing them (textblocks, cast exits, spell-trap
@@ -63,6 +68,7 @@ If Not InitState(sLogPath) Then
 End If
 
 mbGmud = (frmMME_Export.chkLegit(1).Value = 1)
+mbNoKai = (frmMME_Export.chkLegit(2).Value = 1)
 
 Set dictRoomSpells = New Scripting.Dictionary
 dictRoomSpells.CompareMode = vbBinaryCompare
@@ -100,7 +106,6 @@ If bStop = False And mbFailed = False Then Call ExportRoomMessages(dictRoomSpell
 If bStop = False And mbFailed = False Then Call ExportSpellMessages(dictRoomSpells, dictLearn, dictItemCast, bStop)
 If bStop = False And mbFailed = False Then Call ExportItemShieldRows
 If bStop = False And mbFailed = False Then Call ExportMonsterMessages(bStop)
-If bStop = False And mbFailed = False Then Call ExportStaticRows
 If bStop = False And mbFailed = False Then Call FinalizeRows(tabMessages)
 
 If mbFailed Then
@@ -134,6 +139,7 @@ On Error GoTo error:
 mbFailed = False
 mbLogBroken = False
 mbGmud = False
+mbNoKai = False
 mnWarnings = 0
 msLogPath = sLogPath
 Set mLog = Nothing
@@ -163,10 +169,10 @@ mdictItemShield.CompareMode = vbBinaryCompare
 
 Set mReP1 = NewRegExp("^You cast .+ (on|at|upon) .*\{dmg\} (damage|healing|hit points)!?$")
 Set mReP2 = NewRegExp("^\{source\} casts .+ (on|at|upon) you.*\{dmg\} damage!?$")
-Set mReP3 = NewRegExp("^You are .* for {dmg} damage!?$|^You take {dmg} damage|you for {dmg} damage")
+Set mReP3 = NewRegExp("^You are .* for \{dmg\} damage!?$|^You take \{dmg\} damage|^(The |An? )?\{source\} [a-z-]+ you for \{dmg\} damage!?$")
 Set mReP4 = NewRegExp("^{target} .*{dmg}.* damage|^{attacker} .*{dmg}.* damage")
 Set mReP5 = NewRegExp("^(The |An? )?\{source\} [a-z-]+ you for \{dmg\} damage!$")
-Set mReP6 = NewRegExp("{target} for {dmg} damage")
+Set mReP6 = NewRegExp("^(The |An? )?\{source\} [a-z-]+ \{target\} for \{dmg\} damage!?$")
 Set mReP7 = NewRegExp("^You (cast|invoke|sing) ")
 
 InitState = Not mbFailed
@@ -268,7 +274,7 @@ End Sub
 '---------------------------------------------------------------------------
 
 Private Function ReadMsgLine(ByVal nMsg As Long, ByVal nLine As Integer, ByVal sSrc As String, ByVal sRole As String) As String
-Dim sTemp As String, sKey As String
+Dim sTemp As String, sKey As String, sParts() As String, x As Long, bKept As Boolean, bMore As Boolean
 On Error GoTo error:
 
 ReadMsgLine = ""
@@ -284,6 +290,33 @@ If sTemp = "MSG NOT IN DATABASE!" Then
     Exit Function
 End If
 If sTemp = "none" Then Exit Function
+
+'a line break inside the line reaches the client as several lines, so a row with all of them would match none:
+'keep the first one that has text (logged once when another one has text too)
+sTemp = Replace(Replace(sTemp, vbCrLf, vbLf), vbCr, vbLf)
+If InStr(1, sTemp, vbLf, vbBinaryCompare) > 0 Then
+    sParts = Split(sTemp, vbLf)
+    sTemp = ""
+    bKept = False
+    bMore = False
+    For x = 0 To UBound(sParts)
+        If Not Trim$(StripControl(sParts(x))) = "" Then
+            If bKept Then
+                bMore = True
+            Else
+                sTemp = sParts(x)
+                bKept = True
+            End If
+        End If
+    Next x
+    If bMore Then
+        sKey = "break|" & nMsg & "|" & nLine
+        If Not mdictLogged.Exists(sKey) Then
+            mdictLogged.Add sKey, True
+            Call LogWarning(sSrc & " " & sRole & ": message #" & nMsg & " line " & nLine & " holds a line break; only its first line is exported")
+        End If
+    End If
+End If
 
 ReadMsgLine = RTrim(StripControl(sTemp))
 
@@ -339,11 +372,20 @@ Do While nPos <= nLen
         If sNext = "d" Then
             sOut = sOut & "{dmg}"
             If nUsed < nTokens Then
-                If sTokens(nUsed) = "{dmg}" Then nUsed = nUsed + 1
+                If sTokens(nUsed) = "{dmg}" Or sTokens(nUsed) = TOK_DMG_TEXT Then nUsed = nUsed + 1
             End If
         ElseIf sNext = "s" Then
             If nUsed < nTokens Then
-                sOut = sOut & sTokens(nUsed)
+                If sTokens(nUsed) = "{dmg}" Then
+                    'the engine passes this amount as a number: a %s in its place cannot print it (the realm's line
+                    'expects a name there), so the text is unknown
+                    sOut = sOut & "{?}"
+                    bFlagged = True
+                ElseIf sTokens(nUsed) = TOK_DMG_TEXT Then
+                    sOut = sOut & "{dmg}"
+                Else
+                    sOut = sOut & sTokens(nUsed)
+                End If
                 nUsed = nUsed + 1
             Else
                 sOut = sOut & "{?}"
@@ -368,10 +410,14 @@ mbFailed = True
 End Function
 
 'sList = "|"-separated %s substitutions in order ("" for none); an empty element substitutes nothing.
-'The result is RTrimmed (an empty trailing substitution must not leave a space).
+'The result is RTrimmed (an empty trailing substitution must not leave a space). A line with no text of its own
+'(only placeholders, spaces and punctuation, such as "%s %s %d") gives "": there is nothing in it to match.
 Private Function NormalizeWith(ByVal sLine As String, ByVal sList As String, ByRef bFlagged As Boolean) As String
 Dim sTokens() As String, nTokens As Integer
 On Error GoTo error:
+
+NormalizeWith = ""
+If Not HasOwnText(sLine) Then Exit Function
 
 If sList = "" Then
     ReDim sTokens(0)
@@ -389,6 +435,33 @@ Call HandleError("NormalizeWith")
 mbFailed = True
 End Function
 
+'True when the raw line has a letter or digit outside its %s / %d placeholders
+Private Function HasOwnText(ByVal sLine As String) As Boolean
+Dim nPos As Long, nLen As Long, sCh As String
+On Error GoTo error:
+
+HasOwnText = False
+nLen = Len(sLine)
+nPos = 1
+Do While nPos <= nLen
+    sCh = Mid$(sLine, nPos, 1)
+    If sCh = "%" And nPos < nLen Then
+        nPos = nPos + 2
+    Else
+        If sCh Like "[A-Za-z0-9]" Then
+            HasOwnText = True
+            Exit Function
+        End If
+        nPos = nPos + 1
+    End If
+Loop
+
+Exit Function
+error:
+Call HandleError("HasOwnText")
+mbFailed = True
+End Function
+
 '---------------------------------------------------------------------------
 ' Row store (dedupe + truncation) and finalize
 '---------------------------------------------------------------------------
@@ -397,32 +470,39 @@ End Function
 'belongs to (0 for none).
 Private Function AddRow(ByVal sName As String, ByVal sKind As String, ByVal sText As String, ByVal sEndText As String, _
     ByVal sEffects As String, Optional ByVal nSpell As Long = 0) As Long
-Dim sKey As String, bTrunc As Boolean, i As Long, nCap As Long
+Dim sKey As String, bTrunc As Boolean, i As Long, nCap As Long, bRealmWide As Boolean
 On Error GoTo error:
 
 AddRow = 0
 If sText = "" And sEndText = "" Then Exit Function
 AddRow = 1
 
-If Len(sText) > 100 Then sText = Left$(sText, 100): bTrunc = True
-If Len(sEndText) > 100 Then sEndText = Left$(sEndText, 100): bTrunc = True
+If Len(sText) > 100 Then sText = CutText(sText, 100): bTrunc = True
+If Len(sEndText) > 100 Then sEndText = CutText(sEndText, 100): bTrunc = True
 If Len(sEffects) > 255 Then sEffects = Left$(sEffects, 255): bTrunc = True
 
 'Rows of one spell (Cast rows; status, incoming and shield rows of a friendly player or item spell) collapse only
 'when spell, Msg and EndMsg are all the same (effects merged), so two spells that share a name keep their own rows.
 'Other named Cast/Self rows (item damage shields) collapse by name and text. Nameless lines (monster-only sources,
-'hostile-spell status text, hits, traps) are realm-wide and collapse by text alone.
+'hostile-spell status text, hits, traps) are realm-wide and collapse by text alone: such a row keeps only the
+'effects every source behind it has (CommonEffects), since the line does not say which source printed it.
+bRealmWide = False
 If nSpell > 0 Then
     sKey = sKind & "#" & nSpell & "|" & sText & "|" & sEndText
 ElseIf sKind = "Cast" Or (sKind = "Self" And Not sName = "") Then
     sKey = sKind & "@" & sName & "|" & sText & "|" & sEndText
 Else
     sKey = sKind & "|" & sText & "|" & sEndText
+    bRealmWide = True
 End If
 
 If mdictRows.Exists(sKey) Then
     i = mdictRows.Item(sKey)
-    mRowEff(i) = MergeEffects(mRowEff(i), sEffects)
+    If bRealmWide Then
+        mRowEff(i) = CommonEffects(mRowEff(i), sEffects)
+    Else
+        mRowEff(i) = MergeEffects(mRowEff(i), sEffects)
+    End If
     If Not mRowName(i) = "" And Not sKind = "Cast" And Not sKind = "Self" Then
         'same death text on differently named monsters: the line is realm-wide, so the row loses its name
         If StrComp(mRowName(i), sName, vbTextCompare) <> 0 Then mRowName(i) = ""
@@ -483,6 +563,81 @@ Exit Function
 error:
 Call HandleError("MergeEffects")
 mbFailed = True
+End Function
+
+'Effects of a realm-wide row that several sources print: the effects both lists have (in the order of sA), plus
+'every marker of either list. A marker says what kind of line it can be, not what it does: Fail, Trap, Disarm,
+'Monster, Death. So "You feel unlucky!" (curse; wrathful curse adds Held and Mute) gets no Held.
+Private Function CommonEffects(ByVal sA As String, ByVal sB As String) As String
+Dim sParts() As String, sOut As String, sID As String, x As Long
+On Error GoTo error:
+
+sOut = ""
+sParts = Split(sA, ",")
+For x = 0 To UBound(sParts)
+    sID = Trim$(sParts(x))
+    If Not sID = "" Then
+        If IsEffectMarker(sID) Or InStr(1, "," & sB & ",", "," & sID & ",", vbBinaryCompare) > 0 Then
+            If InStr(1, "," & sOut & ",", "," & sID & ",", vbBinaryCompare) = 0 Then
+                If Not sOut = "" Then sOut = sOut & ","
+                sOut = sOut & sID
+            End If
+        End If
+    End If
+Next x
+
+sParts = Split(sB, ",")
+For x = 0 To UBound(sParts)
+    sID = Trim$(sParts(x))
+    If IsEffectMarker(sID) Then
+        If InStr(1, "," & sOut & ",", "," & sID & ",", vbBinaryCompare) = 0 Then
+            If Not sOut = "" Then sOut = sOut & ","
+            sOut = sOut & sID
+        End If
+    End If
+Next x
+
+CommonEffects = sOut
+
+Exit Function
+error:
+Call HandleError("CommonEffects")
+mbFailed = True
+End Function
+
+Private Function IsEffectMarker(ByVal sID As String) As Boolean
+On Error GoTo error:
+
+Select Case sID
+    Case "Fail", "Trap", "Disarm", "Monster", "Death": IsEffectMarker = True
+    Case Else: IsEffectMarker = False
+End Select
+
+Exit Function
+error:
+Call HandleError("IsEffectMarker")
+mbFailed = True
+End Function
+
+'sText cut to nLen characters without splitting a token: a cut inside "{...}" ends before the "{"
+Private Function CutText(ByVal sText As String, ByVal nLen As Long) As String
+Dim nOpen As Long
+On Error GoTo error:
+
+CutText = sText
+If Len(sText) <= nLen Then Exit Function
+
+CutText = Left$(sText, nLen)
+nOpen = InStrRev(CutText, "{")
+If nOpen > 0 Then
+    If InStr(nOpen, CutText, "}", vbBinaryCompare) = 0 Then CutText = Left$(CutText, nOpen - 1)
+End If
+CutText = RTrim$(CutText)
+
+Exit Function
+error:
+Call HandleError("CutText")
+CutText = Left$(sText, nLen)
 End Function
 
 'stores the same row once per name, all for spell nSpell; returns 1 when the line is exportable
@@ -581,7 +736,7 @@ For i = 0 To mRowCount - 1
 
         rs.AddNew
         rs.Fields("ID") = nID
-        rs.Fields("Name") = IIf(sName = "", Chr(0), Left$(sName, 100))
+        rs.Fields("Name") = IIf(sName = "", Chr(0), CutText(sName, 100))
         rs.Fields("Kind") = Left$(mRowKind(i), 100)
         rs.Fields("Msg") = IIf(mRowMsg(i) = "", Chr(0), Left$(mRowMsg(i), 100))
         rs.Fields("EndMsg") = IIf(mRowEnd(i) = "", Chr(0), Left$(mRowEnd(i), 100))
@@ -650,8 +805,7 @@ Do While nStatus = 0 And bStop = False And mbFailed = False
         End Select
     Next x
 
-    'spells the item casts when used, and on hit (the "<spell>:<chance>" pairs give the spell before the ":"); the
-    'same decode as Items.UseSpells / HitSpells, which list them for every item, named or not
+    'spells the item casts when used, and on hit (the "<spell>:<chance>" pairs give the spell before the ":")
     Call ItemSpellLists(sUse, sHit)
     If Not sUse = "" Then
         sParts = Split(sUse, "|")
@@ -680,7 +834,7 @@ End Sub
 'Decodes the current Itemrec's spells. CastsSp (43) is cast when the item is used, unless a %Spell (114) comes before
 'it: then it is the spell cast on hit ("the spell cast is specified by the NEXT CastsSp", ability list) and the
 '%Spell value is its chance. sUse = "|" list of spell numbers, sHit = "|" list of "<spell>:<chance>", both in slot
-'order without repeats; "" when none. Also used by the Items export (UseSpells / HitSpells).
+'order without repeats; "" when none. Also used by the Items export (an item with a use spell gets a UseCode).
 Public Sub ItemSpellLists(ByRef sUse As String, ByRef sHit As String)
 Dim x As Integer, bPending As Boolean, nChance As Integer, sEntry As String
 On Error GoTo error:
@@ -844,13 +998,20 @@ sSrc = "Room " & Roomrec.MapNumber & "/" & Roomrec.RoomNumber
 For x = 0 To 9
     sRole = "exit " & x
     If Not Roomrec.RoomExit(x) = 0 Then
+        'Para3 is printed when the trap fires on the mover, Para4 when a disarm fails; on a spell trap the stock
+        'engine swaps the two (Paradigm TrapExit / SpellTrapExit: Para3 messages, Para4 failMessages, both types)
         Select Case Roomrec.RoomType(x)
             Case 9:
-                Call TrapRow(Roomrec.Para3(x), sSrc, sRole)
-                Call TrapRow(Roomrec.Para4(x), sSrc, sRole)
+                Call TrapRow(Roomrec.Para3(x), sSrc, sRole, False)
+                Call TrapRow(Roomrec.Para4(x), sSrc, sRole, True)
             Case 24:
-                Call TrapRow(Roomrec.Para4(x), sSrc, sRole)
-                Call TrapRow(Roomrec.Para3(x), sSrc, sRole)
+                If mbGmud Then
+                    Call TrapRow(Roomrec.Para3(x), sSrc, sRole, False)
+                    Call TrapRow(Roomrec.Para4(x), sSrc, sRole, True)
+                Else
+                    Call TrapRow(Roomrec.Para4(x), sSrc, sRole, False)
+                    Call TrapRow(Roomrec.Para3(x), sSrc, sRole, True)
+                End If
                 Call AddSelfCast(Roomrec.Para1(x), "Trap")    'spell trap: cast on the mover
             Case 22:
                 Call AddSelfCast(Roomrec.Para1(x), "")        'cast exit: spells before / after the move
@@ -884,8 +1045,8 @@ Call HandleError("AddSelfCast")
 mbFailed = True
 End Sub
 
-'trap trigger / disarm-fail line 1: Self, nameless, Damage,Trap
-Private Sub TrapRow(ByVal nMsg As Long, ByVal sSrc As String, ByVal sRole As String)
+'trap trigger / disarm-fail line 1: Self, nameless, Damage,Trap; the disarm-fail line adds Disarm
+Private Sub TrapRow(ByVal nMsg As Long, ByVal sSrc As String, ByVal sRole As String, ByVal bDisarm As Boolean)
 Dim sRaw As String, sText As String, bFlag As Boolean
 On Error GoTo error:
 
@@ -896,7 +1057,7 @@ If sRaw = "" Then Exit Sub
 bFlag = False
 sText = NormalizeWith(sRaw, "", bFlag)
 If bFlag Then Call LogUnmatched(sSrc & " " & sRole & " line 1", sRaw)
-Call AddRow("", "Self", sText, "", "Damage,Trap")
+Call AddRow("", "Self", sText, "", IIf(bDisarm, "Damage,Trap,Disarm", "Damage,Trap"))
 
 Exit Sub
 error:
@@ -961,6 +1122,9 @@ If mbHaveLearnable Then
 Else
     bPlayer = (Spellrec.MageryA > 0) Or dictLearn.Exists(sKey)
 End If
+'kai spells with a level are learned without a teacher by the classes that use kai, unless the realm turned that
+'off; MME counts them the same way (Magery 5, ReqLevel > 0, Info.DisableKai = 0)
+If Not bPlayer And Spellrec.MageryA = 5 And Spellrec.Level > 0 And Not mbNoKai Then bPlayer = True
 bItem = dictItemCast.Exists(sKey)
 
 Select Case Spellrec.Target
@@ -975,10 +1139,10 @@ Else
     sTargetTok = "{target}"
 End If
 
-'Cast rows carry the spell's name and number; an item that casts the spell lists the number in Items.UseSpells /
-'HitSpells, so the rows are written once per spell, not per item. Lines addressed to the affected player get the
-'name and number only when the player can be the one affected by their own spell or item (self/friendly target
-'types); hostile-spell status text is seen only by the enemy, so it is a realm-wide line and gets neither (one row
+'Cast rows carry the spell's name and number; an item that casts the spell has the number in its cast abilities
+'(CastsSp, %Spell), so the rows are written once per spell, not per item. Lines addressed to the affected player
+'get the name and number only when the player can be the one affected by their own spell or item (self/friendly
+'target types); hostile-spell status text is seen only by the enemy, so it is a realm-wide line and gets neither (one row
 'per distinct text). A spell with a blank name gets no number on those lines either.
 Select Case Spellrec.Target
     Case 0, 1, 2, 6, 13:
@@ -1079,9 +1243,10 @@ Call HandleError("SpellFailRow")
 mbFailed = True
 End Function
 
-'CastMsgB line 1 (what the caster sees); only for player-castable or item-cast spells. Every such spell gets its
-'cast line under its name and number, standard form or not, so a client can tie the line to the spell and, through
-'Items.UseSpells / HitSpells, to the items that cast it. bStandard returns True when the line is empty or one of the
+'CastMsgB line 1 (what the caster sees); only for player-castable or item-cast spells. The line goes under the
+'spell's name and number, standard form or not, so a client can tie it to the spell and, through the item's cast
+'abilities, to the items that cast it; except a "You cast/invoke/sing ..." line without an amount that names the
+'spell itself, which a client reads by the spell name. bStandard returns True when the line is empty or one of the
 'engine's standard forms (the start line is then exported as well, see SpellStartRow).
 Private Function SpellCastRow(ByVal sName As String, ByVal sSrc As String, ByVal bShort As Boolean, _
     ByVal sTargetTok As String, ByVal sEffects As String, ByRef bStandard As Boolean) As Long
@@ -1106,6 +1271,10 @@ If sText = "" Then Exit Function
 
 If InStr(1, sText, "{dmg}", vbBinaryCompare) = 0 Then
     bStandard = IsStandardForm(mReP7, sText)
+    If bStandard And Not Trim(sName) = "" Then
+        'names the spell itself: no row
+        If InStr(1, sText, " " & Trim(sName), vbTextCompare) > 0 Then Exit Function
+    End If
 Else
     bStandard = IsStandardForm(mReP1, sText) Or IsStandardForm(mReP3, sText) Or IsStandardForm(mReP4, sText)
 End If
@@ -1367,9 +1536,28 @@ Call HandleError("AddEffect")
 mbFailed = True
 End Sub
 
-'nDur only selects the *OverTime variants
+'value of every slot holding nAbil added up (the engine applies the sum), 0 when absent
+Private Function SpellAbilitySum(ByVal nAbil As Integer) As Long
+Dim x As Integer
+On Error GoTo error:
+
+SpellAbilitySum = 0
+For x = 0 To 9
+    If Spellrec.AbilityA(x) = nAbil Then SpellAbilitySum = SpellAbilitySum + Spellrec.AbilityB(x)
+Next x
+
+Exit Function
+error:
+Call HandleError("SpellAbilitySum")
+mbFailed = True
+End Function
+
+'nDur only selects the *OverTime variants. The sign of a value counts where the engine reads it (Paradigm
+'Spell.cs / Player.cs): Damage (1, 17) with a negative fixed value heals, Heal (18) with a negative value hurts,
+'and a negative HPRegen (123), ManaRgn (145) or HealMana (150) takes away instead of giving, so it gets no word.
+'0 means the spell's own range on Damage / Heal / HealMana, and nothing on the two regenerations.
 Private Function SpellEffects(ByVal nDur As Integer, bRoomSpell As Boolean) As String
-Dim s As String
+Dim s As String, bHurt As Boolean, bMend As Boolean
 On Error GoTo error:
 
 s = ""
@@ -1380,7 +1568,20 @@ If SpellHasAbil(74) Or SpellHasAbil(75) Then Call AddEffect(s, "Held")
 If SpellHasAbil(60) Then Call AddEffect(s, "Fear")
 If SpellHasAbil(76) Then Call AddEffect(s, "Mute")
 If SpellHasAbil(170) Then Call AddEffect(s, "Sleep")
-If SpellHasAbil(1) Or SpellHasAbil(17) Then
+
+bHurt = False
+bMend = False
+If SpellHasAbil(1) Then
+    If SpellAbilitySum(1) < 0 Then bMend = True Else bHurt = True
+End If
+If SpellHasAbil(17) Then
+    If SpellAbilitySum(17) < 0 Then bMend = True Else bHurt = True
+End If
+If SpellHasAbil(18) Then
+    If SpellAbilitySum(18) < 0 Then bHurt = True Else bMend = True
+End If
+
+If bHurt Then
     If nDur > 0 Then
         Call AddEffect(s, "DamageOverTime")
     Else
@@ -1388,16 +1589,18 @@ If SpellHasAbil(1) Or SpellHasAbil(17) Then
     End If
 End If
 If SpellHasAbil(8) Or SpellHasAbil(175) Then Call AddEffect(s, "Drain")
-If SpellHasAbil(18) Then
+If bMend Then
     If nDur > 0 Then
         Call AddEffect(s, "HealOverTime")
     Else
         Call AddEffect(s, "Heal")
     End If
 End If
-If SpellHasAbil(123) Then Call AddEffect(s, "HPRegen")
-If SpellHasAbil(145) Then Call AddEffect(s, "ManaRegen")
-If SpellHasAbil(150) Then Call AddEffect(s, "ManaHeal")
+If SpellAbilitySum(123) > 0 Then Call AddEffect(s, "HPRegen")
+If SpellAbilitySum(145) > 0 Then Call AddEffect(s, "ManaRegen")
+If SpellHasAbil(150) Then
+    If SpellAbilitySum(150) >= 0 Then Call AddEffect(s, "ManaHeal")
+End If
 If SpellHasAbil(174) Or SpellHasAbil(176) Then Call AddEffect(s, "ManaSteal")
 If SpellHasAbil(72) Then Call AddEffect(s, "DamageShield")
 If SpellHasAbil(20) Or SpellHasAbil(73) Or SpellHasAbil(81) Or SpellHasAbil(84) Then Call AddEffect(s, "Cure")
@@ -1410,129 +1613,6 @@ error:
 Call HandleError("SpellEffects")
 mbFailed = True
 End Function
-
-'---------------------------------------------------------------------------
-' Static rows: realm-independent lines from the stock MegaMud MESSAGES.md (text as the stock game prints it)
-'---------------------------------------------------------------------------
-
-'Chase: what others see when someone leaves through a command exit (a client can follow a party member).
-'CheckRoom: a monster appeared or changed form (a client should look at the room again). Kind Other, nameless.
-Private Sub ExportStaticRows()
-On Error GoTo error:
-
-Call AddRow("", "Other", "The chains snap, and {target} slips inside the warehouse.", "", "Chase")
-Call AddRow("", "Other", "{target} carefully begins to climb down.", "", "Chase")
-Call AddRow("", "Other", "{target} climbs down the mountain stair.", "", "Chase")
-Call AddRow("", "Other", "{target} climbs down through the hole.", "", "Chase")
-Call AddRow("", "Other", "{target} climbs down to a lower ledge with the aid of a climbing harness.", "", "Chase")
-Call AddRow("", "Other", "{target} climbs into a boat, and rows off across the river.", "", "Chase")
-Call AddRow("", "Other", "{target} climbs into a hole.", "", "Chase")
-Call AddRow("", "Other", "{target} climbs into one of the skiffs, and rows out into the river.", "", "Chase")
-Call AddRow("", "Other", "{target} climbs into the hole in the ceiling!", "", "Chase")
-Call AddRow("", "Other", "{target} climbs into the small hole in the hillside.", "", "Chase")
-Call AddRow("", "Other", "{target} climbs out of the filthy moat.", "", "Chase")
-Call AddRow("", "Other", "{target} climbs out of the small hole in the hillside!", "", "Chase")
-Call AddRow("", "Other", "{target} climbs out of the water.", "", "Chase")
-Call AddRow("", "Other", "{target} climbs out through the hole to the south.", "", "Chase")
-Call AddRow("", "Other", "{target} climbs out through the hole.", "", "Chase")
-Call AddRow("", "Other", "{target} climbs the steps encircling the ancient silverwood tree.", "", "Chase")
-Call AddRow("", "Other", "{target} climbs through a hole in the wall!", "", "Chase")
-Call AddRow("", "Other", "{target} climbs through the hole in the burnt stump.", "", "Chase")
-Call AddRow("", "Other", "{target} climbs through the slimy hole.", "", "Chase")
-Call AddRow("", "Other", "{target} climbs up the mountain stair.", "", "Chase")
-Call AddRow("", "Other", "{target} climbs up through the filthy pipe.", "", "Chase")
-Call AddRow("", "Other", "{target} crawls into the largest hole in the avalanche of stone.", "", "Chase")
-Call AddRow("", "Other", "{target} descends the steps encircling the ancient silverwood tree.", "", "Chase")
-Call AddRow("", "Other", "{target} dives into the black waters of the moat!", "", "Chase")
-Call AddRow("", "Other", "{target} drinks a bubbling white potion, and begins to float upwards!", "", "Chase")
-Call AddRow("", "Other", "{target} enters a manhole in the ground!", "", "Chase")
-Call AddRow("", "Other", "{target} enters the crimson portal and vanishes!", "", "Chase")
-Call AddRow("", "Other", "{target} enters the ebony portal and vanishes!", "", "Chase")
-Call AddRow("", "Other", "{target} enters the golden portal and vanishes!", "", "Chase")
-Call AddRow("", "Other", "{target} follows a hidden path!", "", "Chase")
-Call AddRow("", "Other", "{target} gingerly steps inside the cracked willow.", "", "Chase")
-Call AddRow("", "Other", "{target} grasps onto a branch of the tree, and climbs upwards.", "", "Chase")
-Call AddRow("", "Other", "{target} grasps onto some of the vines, and begins to climb!", "", "Chase")
-Call AddRow("", "Other", "{target} hops into one of the boats, and begins to row out across the river.", "", "Chase")
-Call AddRow("", "Other", "{target} hops into one of the skiffs, and rows away.", "", "Chase")
-Call AddRow("", "Other", "{target} jumps and grabs onto a low branch, and begins to climb the tree.", "", "Chase")
-Call AddRow("", "Other", "{target} jumps into the filthy black waters of the moat.", "", "Chase")
-Call AddRow("", "Other", "{target} pulls the lever, and falls through a trapdoor!", "", "Chase")
-Call AddRow("", "Other", "{target} pulls the lever, and steps through the gate.", "", "Chase")
-Call AddRow("", "Other", "{target} pushes through the bushes!", "", "Chase")
-Call AddRow("", "Other", "{target} pushes through the bushes, and walks onto a concealed path.", "", "Chase")
-Call AddRow("", "Other", "{target} pushes through the tentacles and into the hole.", "", "Chase")
-Call AddRow("", "Other", "{target} rows a skiff north, up to the shore.", "", "Chase")
-Call AddRow("", "Other", "{target} rows a skiff south, up to the Silvermere docks.", "", "Chase")
-Call AddRow("", "Other", "{target} rows a wooden skiff to the east.", "", "Chase")
-Call AddRow("", "Other", "{target} rows a wooden skiff to the north.", "", "Chase")
-Call AddRow("", "Other", "{target} rows a wooden skiff to the northeast.", "", "Chase")
-Call AddRow("", "Other", "{target} rows a wooden skiff to the northwest.", "", "Chase")
-Call AddRow("", "Other", "{target} rows a wooden skiff to the south.", "", "Chase")
-Call AddRow("", "Other", "{target} rows a wooden skiff to the southeast.", "", "Chase")
-Call AddRow("", "Other", "{target} rows a wooden skiff to the southwest.", "", "Chase")
-Call AddRow("", "Other", "{target} rows a wooden skiff to the west.", "", "Chase")
-Call AddRow("", "Other", "{target} rubs a darkwood ring, and is swept through the arch!", "", "Chase")
-Call AddRow("", "Other", "{target} shoves aside the foliage, and disappears among the trees.", "", "Chase")
-Call AddRow("", "Other", "{target} slips into the dangerous black alley.", "", "Chase")
-Call AddRow("", "Other", "{target} slips into the dark alley.", "", "Chase")
-Call AddRow("", "Other", "{target} squeezes into the dark space beneath the manhole.", "", "Chase")
-Call AddRow("", "Other", "{target} squeezes into the opening under the bushes.", "", "Chase")
-Call AddRow("", "Other", "{target} starts down the slope, but slips and slides down!", "", "Chase")
-Call AddRow("", "Other", "{target} steps back, starts running to the east, and makes a mighty leap!", "", "Chase")
-Call AddRow("", "Other", "{target} steps back, starts running to the north, and makes a mighty leap!", "", "Chase")
-Call AddRow("", "Other", "{target} steps back, starts running to the south, and makes a mighty leap!", "", "Chase")
-Call AddRow("", "Other", "{target} steps back, starts running to the west, and makes a mighty leap!", "", "Chase")
-Call AddRow("", "Other", "{target} steps into the dark portal, and vanishes!", "", "Chase")
-Call AddRow("", "Other", "{target} steps into the portal, and disappears!", "", "Chase")
-Call AddRow("", "Other", "{target} steps into the swirling vortex, and vanishes in a flash!", "", "Chase")
-Call AddRow("", "Other", "{target} steps into the water at the lake's edge and dives beneath the ice!", "", "Chase")
-Call AddRow("", "Other", "{target} steps onto the side-path and quickly vanishes from view.", "", "Chase")
-Call AddRow("", "Other", "{target} steps onto the slope and begins to slide down uncontrollably!", "", "Chase")
-Call AddRow("", "Other", "{target} steps through the shimmering portal, and vanishes!", "", "Chase")
-Call AddRow("", "Other", "{target} steps through the swirling portal.", "", "Chase")
-Call AddRow("", "Other", "{target} swings over the edge of the cliff, and climbs down the vines!", "", "Chase")
-Call AddRow("", "Other", "{target} touches the black gem, and is consumed in a crackling field of energy!", "", "Chase")
-Call AddRow("", "Other", "{target} touches the hideous stone altar.", "", "Chase")
-Call AddRow("", "Other", "{target} walks into the wide crack.", "", "Chase")
-Call AddRow("", "Other", "{target} walks through the wall to the east!", "", "Chase")
-Call AddRow("", "Other", "{target} walks through the wall to the west!", "", "Chase")
-Call AddRow("", "Other", "{target} walks through the waterfall!", "", "Chase")
-Call AddRow("", "Other", "A barrow wight steps out of the shadows!", "", "CheckRoom")
-Call AddRow("", "Other", "A chill runs down your spine. Something is with you!", "", "CheckRoom")
-Call AddRow("", "Other", "A coral lobster rises from its rest.", "", "CheckRoom")
-Call AddRow("", "Other", "A dark storm approaches!", "", "CheckRoom")
-Call AddRow("", "Other", "A deathly shriek announces an evil prescence!", "", "CheckRoom")
-Call AddRow("", "Other", "A gibbering horror crawls out of the large gibbering horror's corpse!", "", "CheckRoom")
-Call AddRow("", "Other", "A head sprouts from the hydra's shoulders!", "", "CheckRoom")
-Call AddRow("", "Other", "A horde of severed heads descend upon you!", "", "CheckRoom")
-Call AddRow("", "Other", "A laughter filled with ancient evil sounds behind you!", "", "CheckRoom")
-Call AddRow("", "Other", "A mocking female laugh announces an evil prescence!", "", "CheckRoom")
-Call AddRow("", "Other", "A moss zombie rises from the ground!", "", "CheckRoom")
-Call AddRow("", "Other", "A silvery skull materializes with a metallic shriek!", "", "CheckRoom")
-Call AddRow("", "Other", "A skeleton arises from its place of rest.", "", "CheckRoom")
-Call AddRow("", "Other", "A small gibbering horror crawls out of the gibbering horror's corpse!", "", "CheckRoom")
-Call AddRow("", "Other", "A swirling red mist forms nearby!", "", "CheckRoom")
-Call AddRow("", "Other", "A tentacled abomination slithers out of the dark pool.", "", "CheckRoom")
-Call AddRow("", "Other", "A whipvine breaks through the ground.", "", "CheckRoom")
-Call AddRow("", "Other", "An unholy idol animates!", "", "CheckRoom")
-Call AddRow("", "Other", "As the Champion of Blood falls, a tower of fire whirls about his body!", "", "CheckRoom")
-Call AddRow("", "Other", "Dark smoke and the smell of burning flesh flood the room!", "", "CheckRoom")
-Call AddRow("", "Other", "From the fresh corpse arises a vampire!", "", "CheckRoom")
-Call AddRow("", "Other", "Hundreds of insects rise from the ground forming a large swarm.", "", "CheckRoom")
-Call AddRow("", "Other", "Out of nothingness a hundred scarab beetles appear to feast on you.", "", "CheckRoom")
-Call AddRow("", "Other", "The dark phoenix hatches from its volcanic nest!", "", "CheckRoom")
-Call AddRow("", "Other", "The feline form of a grall emerges from the shadows.", "", "CheckRoom")
-Call AddRow("", "Other", "The giant shrugs off his glacial prison, and bellows in rage!", "", "CheckRoom")
-Call AddRow("", "Other", "The hydra strains against its icy bond, breaks it, and comes to life!", "", "CheckRoom")
-Call AddRow("", "Other", "The king crab burrows up through the sand.", "", "CheckRoom")
-Call AddRow("", "Other", "The storm giant king stands here in his throne room.", "", "CheckRoom")
-
-Exit Sub
-error:
-Call HandleError("ExportStaticRows")
-mbFailed = True
-End Sub
 
 '---------------------------------------------------------------------------
 ' Pass 3: monsters
@@ -1606,29 +1686,39 @@ Call HandleError("ProcessMonster")
 mbFailed = True
 End Sub
 
-'AttackHitMsg line 1 = hit on me (Self); line 2 = hit on someone else (Other), only when line 1 was exported
+'AttackHitMsg line 1 = hit on me (Self); line 2 = hit on someone else (Other), each unless standard. The engine
+'passes line 2 its amount as text, so a %s there is the amount. When both lines are the same text, the line does
+'not say who was hit: it is one Other row (standard as line 1: none).
 Private Sub MonsterHitRows(ByVal nMsg As Long, ByVal sSrc As String, ByVal sRole As String)
-Dim sRaw As String, sText As String, bFlag As Boolean
+Dim sRaw1 As String, sRaw2 As String, sText1 As String, sText2 As String, bFlag1 As Boolean, bFlag2 As Boolean
+Dim bSame As Boolean
 On Error GoTo error:
 
-sRaw = ReadMsgLine(nMsg, 1, sSrc, sRole)
-If sRaw = "" Then Exit Sub
+sRaw1 = ReadMsgLine(nMsg, 1, sSrc, sRole)
+If Not sRaw1 = "" Then sText1 = NormalizeWith(sRaw1, "{source}|{dmg}", bFlag1)
+sRaw2 = ReadMsgLine(nMsg, 2, sSrc, sRole)
+If Not sRaw2 = "" Then sText2 = NormalizeWith(sRaw2, "{source}|{target}|" & TOK_DMG_TEXT, bFlag2)
+bSame = (Not sText1 = "" And sText1 = sText2)
 
-bFlag = False
-sText = NormalizeWith(sRaw, "{source}|{dmg}", bFlag)
-If IsStandardForm(mReP5, sText) Then Exit Sub
-If IsStandardForm(mReP3, sText) Then Exit Sub
-If bFlag Then Call LogUnmatched(sSrc & " " & sRole & " line 1", sRaw)
-If AddRow("", "Self", sText, "", "Damage,Monster") = 0 Then Exit Sub
+If Not sText1 = "" Then
+    If IsStandardForm(mReP5, sText1) Or IsStandardForm(mReP3, sText1) Then sText1 = ""
+End If
+If Not sText2 = "" Then
+    If IsStandardForm(mReP6, sText2) Then sText2 = ""
+End If
+If bSame Then
+    If sText1 = "" Then sText2 = ""
+    sText1 = ""
+End If
 
-sRaw = ReadMsgLine(nMsg, 2, sSrc, sRole)
-If sRaw = "" Then Exit Sub
-
-bFlag = False
-sText = NormalizeWith(sRaw, "{source}|{target}|{dmg}", bFlag)
-If IsStandardForm(mReP6, sText) Then Exit Sub
-If bFlag Then Call LogUnmatched(sSrc & " " & sRole & " line 2", sRaw)
-Call AddRow("", "Other", sText, "", "Damage,Monster")
+If Not sText1 = "" Then
+    If bFlag1 Then Call LogUnmatched(sSrc & " " & sRole & " line 1", sRaw1)
+    Call AddRow("", "Self", sText1, "", "Damage,Monster")
+End If
+If Not sText2 = "" Then
+    If bFlag2 Then Call LogUnmatched(sSrc & " " & sRole & " line 2", sRaw2)
+    Call AddRow("", "Other", sText2, "", "Damage,Monster")
+End If
 
 Exit Sub
 error:

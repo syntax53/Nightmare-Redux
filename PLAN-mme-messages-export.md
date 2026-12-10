@@ -428,3 +428,35 @@ The user annotated docs/megamud-missing-from-export.txt (not committed). Decisio
 - **Textblock-cast spells no longer depend on a truncated field alone.** `Casted By` is cut at 250 characters, and monsters, rooms and items append to it before textblocks do, so a spell cast by many monsters could lose its `Textblock #` entry and its self-cast row. The cross-referencing now also records every textblock `cast` in a dictionary that `TextblockCastSpells` merges with the `Casted By` scan (the scan still covers "Export Only" updates, which do not cross-reference).
 - **Item editor message filter** now also matches item abilities 101/115/120/137 (137 = item damage shields, exported since R2.16), as the spell editor's filter does.
 - `docs/megamud-messages-attribution.ps1` takes its paths as parameters instead of hard-coded local paths.
+
+## R2.19 MegaMMUD findings (2026-12-09, branch 261209-messages-work)
+
+Source: `MME_MESSAGES_NMR_FINDINGS.md` in the MegaMud2 repo (2026-12-06 to 12-09), written while MegaMMUD imported exports of stock v1.11p, Paradigm 1.9.1 and Euphoria MudRev. Finding numbers below are that file's.
+
+Changed:
+
+- **Realm-wide rows keep only the effects every source shares (1.1).** A nameless row that several spells print used to carry the union of their effects: "You feel unlucky!" (curse) carried Held and Mute because wrathful curse prints the same line. Such a row now keeps the effects common to all its sources, plus the markers of any of them (`Fail`, `Trap`, `Disarm`, `Monster`, `Death`: what kind of line it is, not what it does; `Chase` and `CheckRoom` too until their rows were dropped, below). Rows with a spell or an item name still combine their own effects. The "you" duplicates of FinalizeRows still merge by union.
+- **The sign of an ability counts (1.2).** As GreaterMUD applies them (`Spell.cs`, `Player.cs`, values of all slots added up): Heal (18) below 0 is `Damage`/`DamageOverTime`; Damage (1, 17) below 0 is `Heal`/`HealOverTime` (a negative fixed damage heals); HPRegen (123) and ManaRgn (145) give their word only above 0; HealMana (150) below 0 gets no word. BlindUser (107) blinds at any value, 0 included (`ActionFigure.Blind`), so it is unchanged.
+- **A `%s` never prints a number (1.3).** `{dmg}` in an argument list is the amount as a number, which only a `%d` prints; a `%s` in its place is now `{?}` (logged) instead of `{dmg}`: "{dmg} raises their necklace and invokes its power!" was a short-form line 2 whose `%s` took the amount. Monster hit line 2, which receives the amount as text, passes the internal token `{dmg:s}`, written as `{dmg}`.
+- **Lines with no text of their own are skipped (1.3).** A raw line of placeholders and punctuation only ("%s %s %d", spell #988's "evil random {target} {dmg}") gives no row.
+- **Monster hit line 2 is read whatever line 1 was (1.8)**, and a hit whose two lines are the same text (no `{target}`) is one `Other` row instead of a `Self` and an `Other` row with the same text (1.4); none when the text is standard as a line 1.
+- **`Disarm` on failed-disarm trap lines (6.3, 7.1 item 1).** Para4 on exit type 9; on type 24 Para3 for the stock engine and Para4 for GreaterMUD (`TrapExit` / `SpellTrapExit`: Para3 `messages`, Para4 `failMessages`), chosen by the "For GreaterMUD Engine" box. Effects `Damage,Trap,Disarm`.
+- **Kai spells (2.1).** Like MME, a spell with magery 5 and a level counts as player-castable unless "Disable Kai Auto-Learning" is checked, so stock's way of the swan (#36) to #40 get their Cast rows.
+- **Cuts (1.9).** A value cut to 100 characters moves back before a token instead of ending in "{dm". A line break inside a message line keeps the first part with text (logged once).
+- **Weapon verbs (6.1 item 3).** An alternative written with its target placeholder ("shoot an arrow at %s but miss", Paradigm items 1907 and 1913) is cut before it.
+- **Docs.** `UseCode` is stable only within one export file (new exports make codes afresh); trap line 1 `%d` is `{dmg}`; GreaterMUD prints a poison's status line on each tick; an EndCast of 0 casts the spell numbered by the rolled value, which NMR does not follow (2.1); the MegaMud handoff maps only `Disarm` trap rows to `ME_FAILED`. The verify script checks the new rules and allows kai rows.
+
+Not changed:
+
+- **Rows with only a wear-off line (1.5)**: they still tell a client an effect ended.
+- **1.9 "you" duplicates**: the merge into the first `{target}` twin was not seen to go wrong.
+- **Data, not export**: Paradigm verbs without the third-person "s" (6.1 item 2), the MudRev fail line that reads like a cast line (6.6), `rotten eye` / `bubbling blue potion` (6.5). `AttName` is cut at 49 characters to fit its 50-character column (6.1 item 4). Part 6.7 is about other tables and was observation only.
+
+Owner decisions (2026-12-10), implemented the same day:
+
+- **One `UseCode` per item (6.2, 7.1 item 2).** Items with the same name get different codes; codes are owned by item number, the lower-numbered item keeps the natural code, and updating an export keeps an item's code while its name is unchanged. Details: `PLAN-mme-item-uses.md` R2.11.
+- **P3 and P6 anchored to the one-verb shape (1.7; replaces R2.11 answer 2).** P3's third form is now `^(The |An? )?\{source\} [a-z-]+ you for \{dmg\} damage!?$` and P6 is `^(The |An? )?\{source\} [a-z-]+ \{target\} for \{dmg\} damage!?$`, so a line a client cannot split into source, verb and target is exported: "Lightning strikes you for {dmg} damage!", "The {source} darts forward and bites {target} for {dmg} damage!".
+- **Removals of 7.2, all three.** (a) A player or item spell's cast line 1 without `{dmg}` that matches P7 and names the spell itself anywhere after the verb (case-insensitive) gets no Cast row; it still counts as standard, so the start line is exported (`SpellCastRow`). (b) The 107 static rows (78 chase, 29 monster entrances, `ExportStaticRows`) are gone, and `Chase` / `CheckRoom` with them. (c) `Items.UseSpells` / `HitSpells` are no longer created or filled; updating an export that has them blanks them.
+- **Format additions offered** (a role column, Part 3 item 1 / findings 1.6 and 1.4; Monster numbers on Death rows and the death gate, 2.2 item 5; room lines, 2.2 items 1-4; `MissVerbsOther`, 6.1 item 1; the one-target line of area spells, 6.4): none for now.
+- **Finding 1.8** is covered by the `MonsterHitRows` change above (line 2 read whatever line 1 was).
+- Docs updated: both handoffs, `docs/mme_export_notes.txt`, `PLAN-mme-item-uses.md`, and the verify script. Not run yet: a build and export with these changes, and the verify script against it.
