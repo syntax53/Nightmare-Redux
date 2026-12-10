@@ -163,7 +163,10 @@ $rx = @(
   '^You take {dmg} damage',
   'you for {dmg} damage',
   '^{target} .*{dmg}.* damage',
-  '^{attacker} .*{dmg}.* damage',
+  '^{attacker} .*{dmg}.* damage'
+)
+# P5 and P6 filter only monster hit lines (a spell trap's "... rips {target} for {dmg} damage!" is exported)
+$rxMon = @(
   '^(The |An? )?\{source\} [a-z-]+ you for \{dmg\} damage!$',
   '{target} for {dmg} damage'
 )
@@ -172,7 +175,7 @@ $leak = 0
 # So is a Self row with a status word: a spell with a status ability and no status line of its own keeps its
 # incoming line, standard or not.
 $statusWords = @("Poisoned","Confused","Blinded","Held","Fear","Mute","Sleep")
-foreach ($r in $rows) { if ($r.Kind -eq "Cast") { continue }; if ($r.Kind -eq "Self" -and @(([string]$r.Effects).Split(",") | Where-Object { $statusWords -contains $_ }).Count -gt 0) { continue }; foreach ($p in $rx) { if ($r.MsgText -cmatch $p) { $leak++; if ($leak -le 8) { Write-Output ("      standard-form row exported: [{0}] {1}" -f $r.Kind, $r.MsgText) }; break } } }
+foreach ($r in $rows) { if ($r.Kind -eq "Cast") { continue }; if ($r.Kind -eq "Self" -and @(([string]$r.Effects).Split(",") | Where-Object { $statusWords -contains $_ }).Count -gt 0) { continue }; $pats = $rx; if (@(([string]$r.Effects).Split(",")) -contains "Monster") { $pats = $rx + $rxMon }; foreach ($p in $pats) { if ($r.MsgText -cmatch $p) { $leak++; if ($leak -le 8) { Write-Output ("      standard-form row exported: [{0}] {1}" -f $r.Kind, $r.MsgText) }; break } } }
 if ($leak -eq 0) { Pass "no standard-form lines exported" } else { Fail "$leak standard-form lines exported" }
 $plain = 0
 foreach ($r in $rows) { if ($r.Kind -ne "Cast" -and $r.MsgText -cmatch '^You (cast|invoke|sing) ' -and -not $r.MsgText.Contains("{dmg}")) { $plain++; if ($plain -le 5) { Write-Output ("      standard cast line exported: [{0}] {1}" -f $r.Kind, $r.MsgText) } } }

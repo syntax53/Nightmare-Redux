@@ -654,11 +654,8 @@ one use spell (5.2) have one; every other item, including one that only casts on
 
 ## 7. Stock numbers and checks
 
-Rows per Kind of the three sample exports of 2026-12-10 (made with the anchored P3 / P6), and what R2.20
-should give for the same data. The R2.20 numbers were worked out from the 2026-12-10 exports by applying
-the restored P3 / P6 the way the export does (3.6); they are not yet from a real export. Self can come out
-one or two higher on the stock-engine exports (v1.11p, MudRev): a room-cast spell whose only effect is
-the new `ManaRegen` of a 0 value (bone necklace #833, glowing tunnel rgen #924) can now get a self-cast row.
+Rows per Kind of the three sample exports of 2026-12-10, made with the anchored P3 / P6 and again with
+R2.20 (the restored P3 / P6 of 3.6) on the same data.
 
 | Kind | v1.11p 12-10 | v1.11p R2.20 | Paradigm 12-10 | Paradigm R2.20 | MudRev 12-10 | MudRev R2.20 |
 |---|---|---|---|---|---|---|
