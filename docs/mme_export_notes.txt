@@ -236,7 +236,8 @@ keeps every code it already holds for its item while the item keeps its name; a 
 changed can give an item another code. A command hint, not a key: key items by Number. Clients that
 treat item uses like spells: one entry per item with a UseCode (name = Name, stats from its use spells); its
 confirming lines are the Messages Cast rows whose Spell is one of its use spells or reached from them through EndCast,
-and its on-hit lines come from its on-hit spells the same way.
+and its on-hit lines come from its on-hit spells the same way (a spell whose cast line is a "You cast <its name> ..."
+line without an amount has no Cast row: match that line by the spell name).
 
 -= Titles (added NMR 1.8.4) =-
 One row per class, so a client can tell a player's level range from their title. Columns: Class (the class

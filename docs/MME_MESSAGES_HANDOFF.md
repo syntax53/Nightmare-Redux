@@ -606,7 +606,9 @@ one use spell (5.2) have one; every other item, including one that only casts on
   lines of those spells follows it itself.
 - **Its lines**: the `Messages` rows whose `Spell` is one of those spells. The Cast rows confirm using
   it; the Self rows (a spell with a friendly target type, 3.4) are its effects on me, with an `EndMsg`
-  for status effects. A spell that prints no cast line has no Cast row.
+  for status effects. A spell that prints no cast line has no Cast row, and neither has one whose cast
+  line is a "You cast <its own name> ..." line without an amount (3.5): match that line by the spell
+  name, as for a spell you cast yourself (4.8).
 - **On-hit spells**: the slots say which spells and how often (5.2); the rows of those spells (and their
   chains) are the lines they print to the wielder. They need no command.
 - **Damage shield**: the Self rows with `Name` = the item and `DamageShield` (`Spell` 0).

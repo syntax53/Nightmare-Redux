@@ -284,6 +284,8 @@ classes and monsters that cast it. The `Items` columns give the import what it n
   rows too if MegaMud should tie the item's effects to it (the per-item export of 2026-11-01 did both).
   Keep the spell-named originals: the classes and monsters that cast the spell need them. Then marry the
   copies like any other row (8.2): they find stock records such as `glass orb` and `shimmering longsword`.
+  A spell whose cast line is a "You cast <its own name> ..." line without an amount has no Cast row to
+  copy (8.4): `ParseSpells` sees that line under the spell's name, not the item's.
 - **Use or on hit**: a copy from a use spell confirms a use, credited when the item record has the same
   name. A copy from an on-hit spell is what the weapon proc prints; `FindItem (pmm, pmm->szMsgMatch)`
   checks it against the current weapon (section 4). On-hit spells need no item-use record, only the
