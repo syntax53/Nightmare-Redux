@@ -269,6 +269,37 @@ Call HandleError("LogUnmatched")
 mbFailed = True
 End Sub
 
+'a {dmg} in the first or second word of an exported line usually stands where the game prints a name, such as a
+'%d the realm put there, and a client reads {dmg} as an amount. Logged once per line text, with the raw line.
+Private Sub LogDmgAsName(ByVal sWhere As String, ByVal sText As String, ByVal sRaw As String)
+Dim sWords() As String, sKey As String, x As Long, nWords As Long, bHit As Boolean
+On Error GoTo error:
+
+If InStr(1, sText, "{dmg}", vbBinaryCompare) = 0 Then Exit Sub
+
+bHit = False
+nWords = 0
+sWords = Split(sText, " ")
+For x = 0 To UBound(sWords)
+    If Not sWords(x) = "" Then
+        If InStr(1, sWords(x), "{dmg}", vbBinaryCompare) > 0 Then bHit = True
+        nWords = nWords + 1
+        If bHit Or nWords = 2 Then Exit For
+    End If
+Next x
+If Not bHit Then Exit Sub
+
+sKey = "dmgname|" & sText
+If mdictLogged.Exists(sKey) Then Exit Sub
+mdictLogged.Add sKey, True
+Call LogWarning(sWhere & ": {dmg} as first or second word, where the game usually prints a name : " & sRaw)
+
+Exit Sub
+error:
+Call HandleError("LogDmgAsName")
+mbFailed = True
+End Sub
+
 '---------------------------------------------------------------------------
 ' Message reading and normalization
 '---------------------------------------------------------------------------
@@ -1057,6 +1088,7 @@ If sRaw = "" Then Exit Sub
 bFlag = False
 sText = NormalizeWith(sRaw, "", bFlag)
 If bFlag Then Call LogUnmatched(sSrc & " " & sRole & " line 1", sRaw)
+Call LogDmgAsName(sSrc & " " & sRole & " line 1", sText, sRaw)
 Call AddRow("", "Self", sText, "", IIf(bDisarm, "Damage,Trap,Disarm", "Damage,Trap"))
 
 Exit Sub
@@ -1210,10 +1242,12 @@ If sRaw3 = "" And sRaw1 = "" Then Exit Function
 bFlag = False
 sText = NormalizeWith(sRaw3, "", bFlag)
 If bFlag Then Call LogUnmatched(sSrc & " desc line 3", sRaw3)
+Call LogDmgAsName(sSrc & " desc line 3", sText, sRaw3)
 
 bFlag = False
 sEnd = NormalizeWith(sRaw1, sName, bFlag)
 If bFlag Then Call LogUnmatched(sSrc & " desc line 1", sRaw1)
+Call LogDmgAsName(sSrc & " desc line 1", sEnd, sRaw1)
 
 If bMergeFail Then Call AddEffect(sEffects, "Fail")
 SpellStatusRow = AddRow(sRowName, "Self", sText, sEnd, sEffects, nSpell)
@@ -1235,6 +1269,7 @@ If Trim(sRaw) = "" Then Exit Function
 bFlag = False
 sText = NormalizeWith(sRaw, "", bFlag)
 If bFlag Then Call LogUnmatched(sSrc & " confuse line 1", sRaw)
+Call LogDmgAsName(sSrc & " confuse line 1", sText, sRaw)
 SpellFailRow = AddRow("", "Self", sText, "", "Fail")
 
 Exit Function
@@ -1280,6 +1315,7 @@ Else
 End If
 
 If bFlag Then Call LogUnmatched(sSrc & " cast line 1", sRaw)
+Call LogDmgAsName(sSrc & " cast line 1", sText, sRaw)
 SpellCastRow = AddRow(sName, "Cast", sText, "", sEffects, Spellrec.Number)
 
 Exit Function
@@ -1308,6 +1344,7 @@ If sText = "" Then Exit Function
 If IsStandardForm(mReP7, sText) Then Exit Function
 
 If bFlag Then Call LogUnmatched(sSrc & " start line 1", sRaw)
+Call LogDmgAsName(sSrc & " start line 1", sText, sRaw)
 SpellStartRow = AddRow(sName, "Cast", sText, "", sEffects, Spellrec.Number)
 
 Exit Function
@@ -1351,6 +1388,7 @@ If IsStandardForm(mReP3, sText) Then Exit Function
 If IsStandardForm(mReP4, sText) Then Exit Function
 
 If bFlag Then Call LogUnmatched(sSrc & " cast line 1 (self-cast)", sRaw)
+Call LogDmgAsName(sSrc & " cast line 1 (self-cast)", sText, sRaw)
 SpellSelfCastRow = AddRow("", "Self", sText, "", sEff)
 
 Exit Function
@@ -1398,6 +1436,7 @@ End If
 If bExport = False Then Exit Function
 
 If bFlag Then Call LogUnmatched(sSrc & " cast line 2", sRaw)
+Call LogDmgAsName(sSrc & " cast line 2", sText, sRaw)
 SpellIncomingRow = AddRow(sRowName, "Self", sText, "", sEffects, nSpell)
 
 Exit Function
@@ -1443,6 +1482,7 @@ If Not sRaw = "" Then
     sText = NormalizeWith(sRaw, "{attacker}|{dmg}", bFlag)
     If Not (IsStandardForm(mReP3, sText) Or IsStandardForm(mReP4, sText)) Then
         If bFlag Then Call LogUnmatched(sSrc & " shock line 1", sRaw)
+        Call LogDmgAsName(sSrc & " shock line 1", sText, sRaw)
         nRows = nRows + AddRowEach(sNames, nNames, nSpell, "Self", sText, "", "Damage,DamageShield")
     End If
 End If
@@ -1458,6 +1498,7 @@ If Not sRaw = "" Then
     sText = NormalizeWith(sRaw, "{dmg}", bFlag)
     If Not (IsStandardForm(mReP3, sText) Or IsStandardForm(mReP4, sText)) Then
         If bFlag Then Call LogUnmatched(sSrc & " shock line 2", sRaw)
+        Call LogDmgAsName(sSrc & " shock line 2", sText, sRaw)
         nRows = nRows + AddRowEach(sNames, nNames, nSpell, "Self", sText, "", "Damage,DamageShield")
     End If
 End If
@@ -1678,6 +1719,7 @@ If sRaw = "" Then Exit Sub
 bFlag = False
 sText = NormalizeWith(sRaw, "{source}", bFlag)
 If bFlag Then Call LogUnmatched(sSrc & " death line 3", sRaw)
+Call LogDmgAsName(sSrc & " death line 3", sText, sRaw)
 Call AddRow(sMon, "Other", sText, "", "Death")
 
 Exit Sub
@@ -1713,10 +1755,12 @@ End If
 
 If Not sText1 = "" Then
     If bFlag1 Then Call LogUnmatched(sSrc & " " & sRole & " line 1", sRaw1)
+    Call LogDmgAsName(sSrc & " " & sRole & " line 1", sText1, sRaw1)
     Call AddRow("", "Self", sText1, "", "Damage,Monster")
 End If
 If Not sText2 = "" Then
     If bFlag2 Then Call LogUnmatched(sSrc & " " & sRole & " line 2", sRaw2)
+    Call LogDmgAsName(sSrc & " " & sRole & " line 2", sText2, sRaw2)
     Call AddRow("", "Other", sText2, "", "Damage,Monster")
 End If
 

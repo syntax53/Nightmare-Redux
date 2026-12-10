@@ -154,9 +154,10 @@ Effects (CSV): Poisoned Confused Blinded Held Fear Mute Sleep Damage DamageOverT
   Trap) marks a line a failed disarm prints; Trap alone is a trap firing on someone walking through.
 
 The export writes NMR-Log_MMEMessages.txt next to the MDB only when something needed attention:
-a placeholder that could not be mapped ({?}), a missing message record, a line break inside a message
-line (only its first line is exported), a blank spell name, or a value truncated to its column size (a
-cut never ends inside a token).
+a placeholder that could not be mapped ({?}), a {dmg} in a line's first or second word (where the game
+usually prints a name; once per text, with the raw line), a missing message record, a line break inside a
+message line (only its first line is exported), a blank spell name, or a value truncated to its column
+size (a cut never ends inside a token).
 
 -= Standard formats clients must implement themselves =-
 These are the engine's fixed wordings and the shapes that every custom message follows. A client

@@ -360,9 +360,10 @@ share, plus the markers of any of them.
 ### 3.10 Warnings
 
 The export writes `NMR-Log_MMEMessages.txt` next to the MDB only when something needed attention: a `{?}`
-placeholder, a message number missing from the message file, a line break inside a message line, a spell
-with a blank name, a value cut to its column size, or a dat file that could not be read. The completion
-message gives the count. A value cut to its column size never ends in part of a token: the cut moves back
+placeholder, a `{dmg}` in a line's first or second word (where the game usually prints a name, such as a `%d`
+the realm put there; logged once per text, with the raw line), a message number missing from the message
+file, a line break inside a message line, a spell with a blank name, a value cut to its column size, or a dat
+file that could not be read. The completion message gives the count. A value cut to its column size never ends in part of a token: the cut moves back
 before the token.
 
 ---
