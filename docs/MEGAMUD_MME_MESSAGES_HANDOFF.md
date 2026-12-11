@@ -22,7 +22,10 @@ MegaMud2 repository are the authority. This file keeps only what is particular t
   copied under an item's name: NMR's one row per spell (generic 3.4) is what it needs.
 - A row with no spell number, no effect and no action is stored and not read (the Other rows, the
   realm-wide Self rows). Status effects come only from a Self row with an `EndMsg` and a spell number.
-  "Last action failed" comes from `Fail` and `Disarm`. `HPRegen` and `ManaRegen` are not read.
+  "Last action failed" comes from `Fail` and `Disarm`, and from any `Trap` row seen in answer to
+  MegaMMUD's own disarm command. A `Trap` row without `Disarm` otherwise does nothing, and a stock
+  message the export marks `Trap` without `Disarm` acts as failed only in answer to that disarm.
+  `HPRegen` and `ManaRegen` are not read.
 - `HitVerbs`, `HitVerbsOther` and `MissVerbs` are read as the realm's set of phrases. `UseCode` and the
   item's use spell (decoded from `Abil-n`, generic 5.2) become a use option keyed by the item's number.
 
@@ -72,6 +75,9 @@ MegaMud2 repository are the authority. This file keeps only what is particular t
   471 / 249 rows MegaMMUD found it never reads (the odd-shaped monster lines of 2026-12-09 stay); on a
   stock-engine export an `HPRegen` / `ManaRgn` of 0 counts the spell's own range, as the engine does; a
   failed-disarm line that is also a trap's trigger line loses `Disarm`.
+- **Part 9 (2026-12-10)**: MegaMMUD confirmed R2.20 in the three exports and asked for nothing more.
+  The monster figures `AvgDmg`, `AvgDmgPhys`, `AvgDmgSpell`, `AttTrue%-n` and `ScriptValue` come from
+  a simulation with random rolls, so they differ a little between two exports of the same data.
 
 ## 5. Checking
 
