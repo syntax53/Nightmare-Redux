@@ -121,7 +121,10 @@ are dropped the same way). Name is never empty. Rows are unique by kind, Spell (
 spell), Msg and EndMsg: a line printed by several sources of the same spell or name (or by several
 nameless sources) is exported once. A spell's or item's rows combine their Effects; a realm-wide row
 keeps only the Effects every source behind it has, plus the markers (Fail, Trap, Disarm, Monster, Death)
-of any of them, since the line does not say which source printed it. A Self line that is the "you" form of a Cast or Other line
+of any of them, since the line does not say which source printed it. A realm-wide status row (Self, with an
+EndMsg) that exactly one named spell prints takes that spell's number and name, whatever its target type and
+whether or not players learn or cast it ("You are blinded by the sand!" is sand blind, spell 539); a status row
+that two or more spells print keeps Spell 0. A Self line that is the "you" form of a Cast or Other line
 ("{target}" read as "you", "{target}'s" as "your") is not exported separately: clients must accept
 "you"/"your" wherever {target} appears and treat the line as being about themselves when it does.
 Death texts are exported only for monsters that regenerate or are game-limited and award more
@@ -146,13 +149,17 @@ the short form use spell-less orders ({target}, {dmg} / {dmg}); exports made wit
 Engine" checked follow that engine's reading of the style byte (exact value 1), stock exports use
 bit 0.
 
-Effects (CSV): Poisoned Confused Blinded Held Fear Mute Sleep Damage DamageOverTime Drain Heal
+Effects (CSV): Poisoned Confused Stunned Blinded Darkness Held Fear Mute Sleep Damage DamageOverTime Drain Heal
   HealOverTime HPRegen ManaRegen ManaHeal ManaSteal DamageShield Cure (cure poison, dispel,
-  freedom, remove curse) Fail RoomSpell Monster Trap Disarm Death. Disease = DamageOverTime plus stat drains; "cannot attack" = Sleep or Held; a timed
+  freedom, remove curse) Fail RoomSpell Monster Trap Disarm Death. Disease = DamageOverTime plus stat drains; "cannot attack" = Stunned or Sleep; a timed
   effect is any Self row with an EndMsg. Signs as the engine applies them: a negative Heal is Damage, a
   negative fixed Damage is Heal, and a negative HPRegen, ManaRgn or HealMana gets no word. An HPRegen or
   ManaRgn of 0 gives the spell's rolled value on the stock engine: on a stock-engine export it gets the
-  word when the spell's range can reach above 0; on a GreaterMUD export it gets none. Disarm (with Trap)
+  word when the spell's range can reach above 0; on a GreaterMUD export it gets none. Stunned: Confusion of
+  100 or more (0: the lowest roll of the range), every command, attack and cast fails; always with Confused.
+  Illuminate (13, 14, 54) of -999 or less (0: the brightest roll) is Blinded, too dark to see; -998 to -1 is
+  Darkness; a positive value adds light, no word. A spell reached through EndCast from a player's learnable
+  spell is player-castable (the player casts it). Disarm (with Trap)
   marks a line only a failed disarm prints; Trap alone is a trap firing on someone walking through, or a
   line that is both (after a disarm command it means the disarm failed).
 

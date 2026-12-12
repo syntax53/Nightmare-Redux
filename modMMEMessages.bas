@@ -49,6 +49,8 @@ Private mRowEnd() As String
 Private mRowEff() As String
 Private mRowDrop() As Boolean
 Private mRowSpell() As Long    'the spell a row belongs to (Messages.Spell); 0 for realm-wide and item-shield rows
+Private mRowSrc() As Long      'realm-wide status rows: the one spell that prints the row; 0 none (or blank-named), -1 several
+Private mRowSrcName() As String    'the name of that spell
 Private mRowCount As Long
 Private mdictRows As Scripting.Dictionary    'row key -> row index
 
@@ -104,6 +106,7 @@ End If
 
 Call ExportItemScan(dictLearn, dictItemCast, bStop)
 If bStop = False And mbFailed = False Then Call ExpandItemChains(dictItemCast)
+If bStop = False And mbFailed = False Then Call ExpandItemChains(dictLearn)
 If bStop = False And mbFailed = False Then Call ExportRoomMessages(dictRoomSpells, bStop)
 If bStop = False And mbFailed = False Then Call ExportSpellMessages(dictRoomSpells, dictLearn, dictItemCast, bStop)
 If bStop = False And mbFailed = False Then Call ExportItemShieldRows
@@ -162,6 +165,8 @@ ReDim mRowEnd(255)
 ReDim mRowEff(255)
 ReDim mRowDrop(255)
 ReDim mRowSpell(255)
+ReDim mRowSrc(255)
+ReDim mRowSrcName(255)
 Set mdictRows = New Scripting.Dictionary
 mdictRows.CompareMode = vbBinaryCompare
 Set mdictSelfCast = New Scripting.Dictionary
@@ -215,6 +220,8 @@ Erase mRowEnd
 Erase mRowEff
 Erase mRowDrop
 Erase mRowSpell
+Erase mRowSrc
+Erase mRowSrcName
 mRowCount = 0
 
 Err.clear
@@ -503,9 +510,11 @@ End Function
 '---------------------------------------------------------------------------
 
 'returns 1 when the line is exportable (stored now or already present), 0 when blank. nSpell: the spell the row
-'belongs to (0 for none).
+'belongs to (0 for none). nSource / sSourceName: for a realm-wide row, the spell that prints this line (0 for none);
+'a row that exactly one spell prints gets its number and name when written (FinalizeRows).
 Private Function AddRow(ByVal sName As String, ByVal sKind As String, ByVal sText As String, ByVal sEndText As String, _
-    ByVal sEffects As String, Optional ByVal nSpell As Long = 0) As Long
+    ByVal sEffects As String, Optional ByVal nSpell As Long = 0, Optional ByVal nSource As Long = 0, _
+    Optional ByVal sSourceName As String = "") As Long
 Dim sKey As String, bTrunc As Boolean, i As Long, nCap As Long, bRealmWide As Boolean
 On Error GoTo error:
 
@@ -536,6 +545,7 @@ If mdictRows.Exists(sKey) Then
     i = mdictRows.Item(sKey)
     If bRealmWide Then
         mRowEff(i) = CommonEffects(mRowEff(i), sEffects)
+        If Not mRowSrc(i) = nSource Then mRowSrc(i) = -1
     Else
         mRowEff(i) = MergeEffects(mRowEff(i), sEffects)
     End If
@@ -557,6 +567,8 @@ If mRowCount > UBound(mRowKind) Then
     ReDim Preserve mRowEff(nCap)
     ReDim Preserve mRowDrop(nCap)
     ReDim Preserve mRowSpell(nCap)
+    ReDim Preserve mRowSrc(nCap)
+    ReDim Preserve mRowSrcName(nCap)
 End If
 
 i = mRowCount
@@ -567,6 +579,8 @@ mRowEnd(i) = sEndText
 mRowEff(i) = sEffects
 mRowDrop(i) = False
 mRowSpell(i) = nSpell
+mRowSrc(i) = nSource
+mRowSrcName(i) = sSourceName
 mdictRows.Add sKey, i
 mRowCount = mRowCount + 1
 
@@ -632,6 +646,15 @@ For x = 0 To UBound(sParts)
         End If
     End If
 Next x
+
+'one source makes it too dark to see (Blinded), the other only darkens (Darkness): the line still means it is dark
+If InStr(1, "," & sOut & ",", ",Blinded,", vbBinaryCompare) = 0 And InStr(1, "," & sOut & ",", ",Darkness,", vbBinaryCompare) = 0 Then
+    If (InStr(1, "," & sA & ",", ",Blinded,", vbBinaryCompare) > 0 And InStr(1, "," & sB & ",", ",Darkness,", vbBinaryCompare) > 0) Or _
+        (InStr(1, "," & sA & ",", ",Darkness,", vbBinaryCompare) > 0 And InStr(1, "," & sB & ",", ",Blinded,", vbBinaryCompare) > 0) Then
+        If Not sOut = "" Then sOut = sOut & ","
+        sOut = sOut & "Darkness"
+    End If
+End If
 
 CommonEffects = sOut
 
@@ -766,6 +789,11 @@ Next i
 nID = 1
 For i = 0 To mRowCount - 1
     If Not mRowDrop(i) Then
+        'a realm-wide status row (Self, with an EndMsg) that exactly one named spell prints is that spell's row
+        If mRowSpell(i) = 0 And mRowSrc(i) > 0 And mRowKind(i) = "Self" And Not mRowEnd(i) = "" Then
+            mRowSpell(i) = mRowSrc(i)
+            mRowName(i) = mRowSrcName(i)
+        End If
         sName = mRowName(i)
         If sName = "" Then sName = CleanName(mRowMsg(i))
         If sName = "" Then sName = CleanName(mRowEnd(i))
@@ -913,13 +941,14 @@ End Sub
 
 'A spell an item casts can chain to more spells through EndCast (spell ability 151; CastOnEnd% only sets the chance of
 'the next EndCast). The item's user casts those too, so each chained spell counts as item-cast as well (a client
-'follows the same chain through the Spells table).
+'follows the same chain through the Spells table). Also run on the learnable spells: a player casts the spells their
+'own spell chains to (Paradigm Spell.FireEndCast), so those count as player-castable (R2.21).
 Private Sub ExpandItemChains(dictItemCast As Scripting.Dictionary)
 Dim vRoots As Variant, i As Long, sChain As String, sSpells() As String, x As Long
 On Error GoTo error:
 
 If dictItemCast.Count = 0 Then Exit Sub
-frmMME_Export.lblPanel(1).Caption = "Messages: item spell chains ..."
+frmMME_Export.lblPanel(1).Caption = "Messages: spell chains ..."
 
 vRoots = dictItemCast.Keys
 For i = 0 To UBound(vRoots)
@@ -1280,7 +1309,8 @@ Call HandleError("ProcessSpell")
 mbFailed = True
 End Sub
 
-'DescMsg (115): Msg = line 3, EndMsg = line 1; Kind Self, named sRowName, for spell nSpell
+'DescMsg (115): Msg = line 3, EndMsg = line 1; Kind Self, named sRowName, for spell nSpell. A realm-wide row (nSpell 0)
+'notes the spell as its source, so it carries the spell's number and name if no other spell prints the same lines.
 Private Function SpellStatusRow(ByVal sRowName As String, ByVal nSpell As Long, ByVal sName As String, ByVal sSrc As String, _
     ByVal nDesc As Long, ByVal sRaw3 As String, ByVal sEffects As String, ByVal bMergeFail As Boolean) As Long
 Dim sRaw1 As String, sText As String, sEnd As String, bFlag As Boolean
@@ -1303,7 +1333,11 @@ If bFlag Then Call LogUnmatched(sSrc & " desc line 1", sRaw1)
 Call LogDmgAsName(sSrc & " desc line 1", sEnd, sRaw1)
 
 If bMergeFail Then Call AddEffect(sEffects, "Fail")
-SpellStatusRow = AddRow(sRowName, "Self", sText, sEnd, sEffects, nSpell)
+If nSpell = 0 And Not sName = "" Then
+    SpellStatusRow = AddRow(sRowName, "Self", sText, sEnd, sEffects, nSpell, Spellrec.Number, sName)
+Else
+    SpellStatusRow = AddRow(sRowName, "Self", sText, sEnd, sEffects, nSpell)
+End If
 
 Exit Function
 error:
@@ -1646,6 +1680,37 @@ Call HandleError("SpellAbilitySum")
 mbFailed = True
 End Function
 
+'the value nAbil takes: the sum of its slots or, when that is 0 and a slot holds 0, the spell's base range (bLow: its
+'lowest roll, else its highest). False when the spell lacks the ability or its value is 0 with no slot of 0.
+Private Function SpellAbilityRoll(ByVal nAbil As Integer, ByVal bLow As Boolean, ByRef nValue As Long) As Boolean
+Dim x As Integer, bZero As Boolean
+On Error GoTo error:
+
+SpellAbilityRoll = False
+nValue = 0
+If Not SpellHasAbil(nAbil) Then Exit Function
+nValue = SpellAbilitySum(nAbil)
+If nValue = 0 Then
+    bZero = False
+    For x = 0 To 9
+        If Spellrec.AbilityA(x) = nAbil And Spellrec.AbilityB(x) = 0 Then bZero = True
+    Next x
+    If Not bZero Then Exit Function
+    If bLow Then
+        If Spellrec.Min < Spellrec.Max Then nValue = Spellrec.Min Else nValue = Spellrec.Max
+    Else
+        If Spellrec.Min > Spellrec.Max Then nValue = Spellrec.Min Else nValue = Spellrec.Max
+    End If
+End If
+SpellAbilityRoll = True
+
+Exit Function
+error:
+Call HandleError("SpellAbilityRoll")
+mbFailed = True
+SpellAbilityRoll = False
+End Function
+
 'HPRegen (123) / ManaRgn (145): True when the spell can give some. The values of the slots add up; a slot with 0 adds
 'the spell's rolled value on the stock engine (wccmmud update_dynamic_stats), so on a stock export it counts when the
 'top of the spell's range, with its level increase, is above 0, a range that also reaches below 0 included (owner's
@@ -1680,14 +1745,35 @@ End Function
 'Spell.cs / Player.cs): Damage (1, 17) with a negative fixed value heals, Heal (18) with a negative value hurts,
 'and a negative HPRegen (123), ManaRgn (145) or HealMana (150) takes away instead of giving, so it gets no word.
 '0 means the spell's own range on Damage / Heal / HealMana; on the two regenerations see SpellRegenGives.
+'Confusion (71) of 100 or more, its lowest roll when 0, also stuns: every command, attack and cast fails (Paradigm
+'ActionFigure.CheckConfusion rolls 1-100 against it). Illuminate (13, room 14, target 54) of -999 or less, its
+'brightest roll when 0, makes it too dark to see: Blinded; -998 to -1 only darkens: Darkness (owner, R2.21).
 Private Function SpellEffects(ByVal nDur As Integer, bRoomSpell As Boolean) As String
 Dim s As String, bHurt As Boolean, bMend As Boolean
+Dim nVal As Long, nIllu As Variant, bBlind As Boolean, bDark As Boolean
 On Error GoTo error:
 
 s = ""
 If SpellHasAbil(19) Then Call AddEffect(s, "Poisoned")
 If SpellHasAbil(71) Then Call AddEffect(s, "Confused")
-If SpellHasAbil(107) Then Call AddEffect(s, "Blinded")
+If SpellAbilityRoll(71, True, nVal) Then
+    If nVal >= 100 Then Call AddEffect(s, "Stunned")
+End If
+bBlind = SpellHasAbil(107)
+bDark = False
+For Each nIllu In Array(13, 14, 54)
+    If SpellAbilityRoll(CInt(nIllu), False, nVal) Then
+        If nVal <= -999 Then bBlind = True
+    End If
+    If SpellAbilityRoll(CInt(nIllu), True, nVal) Then
+        If nVal < 0 Then bDark = True
+    End If
+Next nIllu
+If bBlind Then
+    Call AddEffect(s, "Blinded")
+ElseIf bDark Then
+    Call AddEffect(s, "Darkness")
+End If
 If SpellHasAbil(74) Or SpellHasAbil(75) Then Call AddEffect(s, "Held")
 If SpellHasAbil(60) Then Call AddEffect(s, "Fear")
 If SpellHasAbil(76) Then Call AddEffect(s, "Mute")

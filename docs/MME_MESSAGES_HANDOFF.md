@@ -4,7 +4,9 @@ Status: current as of NMR 1.8.4 (2026-12-09: realm-wide rows keep the effects th
 signs, `Disarm` on trap rows, kai spells, monster hit line 2, placeholders, line breaks; 2026-12-10: one
 `UseCode` per item, and no more own-name cast lines, fixed chase / entrance rows or `UseSpells` /
 `HitSpells` columns; R2.20, the same day: P3 / P6 match anywhere in the line again, and a regeneration of 0
-counts the spell's range on a stock-engine export). The code is `modMMEMessages.bas` (the Messages pass,
+counts the spell's range on a stock-engine export; R2.21, 2026-12-11: a status row that one spell prints
+carries that spell's number; `Stunned` and `Darkness`; spells chained from learnable spells count as
+player-castable). The code is `modMMEMessages.bas` (the Messages pass,
 and the use / on-hit decoding of item spells) and `frmMME_Export.frm` (table creation, the `Items`
 columns, the call into the pass). Design notes: `PLAN-mme-messages-export.md` (sections R2.19 and R2.20
 for the December changes) and `PLAN-mme-item-uses.md`.
@@ -62,7 +64,7 @@ item. The spells an item casts when used and on hit are in its ability slots (5.
 | `Msg` | Text | 100 | The line, literal except for tokens (3.3). |
 | `EndMsg` | Text | 100 | Wear-off line. Only on `Self` rows. When present, the effect lasts until this line. |
 | `Effects` | Text | 255 | Comma-separated list (3.7, 4.6). |
-| `Spell` | Long | | `Spells.Number` of the spell the row belongs to: set on every `Cast` row and on the named `Self` rows of a player or item spell (3.4); 0 on every other row. |
+| `Spell` | Long | | `Spells.Number` of the spell the row belongs to: set on every `Cast` row, on the named `Self` rows of a player or item spell (3.4), and on a status row (`Self` with an `EndMsg`) that exactly one spell prints (3.8); 0 on every other row. |
 
 ### 2.3 Reading rules
 
@@ -185,6 +187,10 @@ like anywhere else.
   back to "has a magery type". A kai spell (magery 5) with a level counts too, as in MME: the classes that
   use kai learn it without a teacher, unless the export has "Disable Kai Auto-Learning" checked
   (`Info.DisableKai` = 1).
+- **Chained from a player spell** (R2.21): a spell reached through EndCast (spell ability 151, followed
+  transitively, at most 10 links) from a player-castable spell counts as player-castable too: GreaterMUD's
+  `FireEndCast` has the player cast it. The roots are the `Learnable` spells and those an item teaches;
+  kai spells and the magery-type fallback are not followed.
 - **Item-cast**: some item casts it when used or on hit (ability 43, CastsSp, with or without a %Spell
   114 before it; section 5.2). A spell chained through EndCast (spell ability 151, followed transitively,
   at most 10 links) from a spell an item casts counts as item-cast too: the item's user is its caster as
@@ -197,7 +203,8 @@ like anywhere else.
   types also writes its `Self` rows (status, incoming, shield) under its name and number. Every other
   spell's `Self` rows are nameless, with `Spell` 0 (realm-wide). A hostile spell's status text only ever
   reaches its victim, and the victim did not cast it. A spell with a blank name gets neither on its `Self`
-  rows.
+  rows. Since R2.21 a realm-wide status row that only one named spell prints does get that spell's name
+  and number (3.8), whatever its target type: the row is still the victim's, not the caster's.
 - **Self-cast spells**: spells the player ends up casting without choosing them, from a textblock `cast`,
   a cast exit (exit type 22, Para1 and Para2) or a spell trap (exit type 24, Para1). The player is the
   caster, so the player sees cast line 1.
@@ -282,7 +289,9 @@ the sign of the value matters, NMR reads it as the engine applies it (GreaterMUD
 |---|---|
 | `Poisoned` | 19 Poison |
 | `Confused` | 71 Confusion |
-| `Blinded` | 107 BlindUser, any value (the engine blinds whenever the ability is there, 0 included) |
+| `Stunned` | 71 Confusion of 100 or more (with a value of 0, the lowest roll of the spell's base range): GreaterMUD rolls 1-100 against it before every command, attack and cast, so 100 always fails (R2.21). Always with `Confused`. |
+| `Blinded` | 107 BlindUser, any value (the engine blinds whenever the ability is there, 0 included); or Illuminate (13 Illu, 14 RoomIllu, 54 TargetIllu) of -999 or less (with a value of 0, the brightest roll of the base range): too dark to see (R2.21) |
+| `Darkness` | Illuminate (13, 14, 54) of -998 to -1 (with a value of 0, any roll below 0) on a spell that is not `Blinded`: darker, not blind. A positive value adds light and gets no word (R2.21). |
 | `Held` | 74 HoldPerson, 75 Paralyze |
 | `Fear` | 60 Fear |
 | `Mute` | 76 Mute |
@@ -331,6 +340,16 @@ share, plus the markers of any of them.
   Two spells with the same name and the same line stay two rows, one per number.
 - A nameless line with the same text as a named row stays a separate row. Example: a monster-only spell
   that shares a player spell's status text.
+- **Blinded and Darkness** (R2.21): a realm-wide row whose sources are each `Blinded` or `Darkness`, mixed,
+  gets `Darkness` (it is at least dark): "You are blind!" / "You can see again!" (blinding spells plus
+  black beam / wave), Paradigm's "An unnatural darkness surrounds you!".
+- **Status rows of one spell** (R2.21): a realm-wide `Self` row with an `EndMsg` that exactly one named
+  spell prints takes that spell's number and name when the table is written. "You are blinded by the
+  sand!" is `sand blind`, spell 539, though no player learns or casts it. A row that two or more spells
+  print stays realm-wide (`Spell` 0); its effects are the ones they all share, so a client may still
+  trust its status words. A spell with a blank name counts as one of the spells but gives no number.
+  On the 2026-12-10 data: 86 / 145 / 102 such rows on v1.11p / Paradigm 1.9.1 / MudRev, 46 / 60 / 57
+  realm-wide status rows left.
 - **Death text** printed by differently named monsters (compared case-insensitively) loses its monster
   name and becomes a realm-wide row.
 - **"You" duplicates**: after all passes, a nameless `Self` row without an `EndMsg` is dropped when its
@@ -439,7 +458,9 @@ patterns.
   spell's abilities, target type or `Learnable` flag. Its `Name` is then the spell's name, in the game's
   spelling and case (up to 29 characters), but **join on `Spell`, not on the name**: several spells can
   share a name (10 names among the spells with rows on stock v1.11p, 29 on Paradigm 1.9.1d). Every Cast
-  row has a `Spell`, and so do the Self rows of friendly player or item spells (counts in section 7).
+  row has a `Spell`, and so do the Self rows of friendly player or item spells (counts in section 7) and
+  the status rows that only one spell prints (3.8). Such a spell need not be learnable or item-cast: a
+  `Self` row with an `EndMsg` and a `Spell` says which spell's effect is on you, not that you cast it.
 - An item damage-shield row (`Spell` 0, `DamageShield`) is named after the item; it matches `Items.Name`.
 - Every other row is realm-wide. Its `Name` is a monster name (death rows) or a label made from its text
   (3.8). Display it if you like, but do not key on it.
@@ -469,8 +490,10 @@ target of my spell; **Other** = it applies to someone else.
 | Effect | Meaning | Usually on |
 |---|---|---|
 | `Poisoned` | poisoned | Self with EndMsg; Cast |
-| `Confused` | confused **or stunned**: the game uses one ability for both, so the text is the only clue | Self with EndMsg; Cast |
-| `Blinded` | blind | Self with EndMsg; Cast |
+| `Confused` | confused: some commands, attacks and casts fail (the ConfuseMsg, a `Fail` row, says when) | Self with EndMsg; Cast |
+| `Stunned` | stunned: every command, attack and cast fails until it wears off; always with `Confused` | Self with EndMsg; Cast |
+| `Blinded` | cannot see: blind, or too dark to see | Self with EndMsg; Cast |
+| `Darkness` | it is darker around you, but you can still see | Self with EndMsg; Cast |
 | `Held` | cannot move | Self with EndMsg; Cast |
 | `Sleep` | asleep: cannot move or attack | Self with EndMsg; Cast |
 | `Fear` | afraid: actions may fail, may flee | Self with EndMsg; Cast |
@@ -491,7 +514,7 @@ target of my spell; **Other** = it applies to someone else.
 | `Death` | a monster died; `Name` says which, unless shared | Other |
 
 Derived conditions: disease is `DamageOverTime` plus stat drains (see the spell's abilities); "cannot
-attack" is `Sleep` or `Held`.
+attack" is `Stunned` or `Sleep`; "cannot move" is `Held`, `Stunned` or `Sleep`.
 
 ### 4.7 When several rows match one line
 

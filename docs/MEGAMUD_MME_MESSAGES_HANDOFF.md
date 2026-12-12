@@ -1,7 +1,7 @@
 # MME Messages and item columns: notes for MegaMud (from Nightmare Redux)
 
 Status: rewritten 2026-12-10 (NMR 1.8.4, `PLAN-mme-messages-export.md` R2.20), after MegaMMUD's
-`MME_MESSAGES_NMR_FINDINGS.md` Part 8. The earlier version described a MegaMud that imported none of this
+`MME_MESSAGES_NMR_FINDINGS.md` Part 8; R2.21 added 2026-12-11. The earlier version described a MegaMud that imported none of this
 and proposed copying a spell's rows under item names; MegaMMUD has had its own import since 2026-12-07, and
 that version is gone.
 
@@ -46,7 +46,10 @@ MegaMud2 repository are the authority. This file keeps only what is particular t
   "You feel your life-force ebbing.", "You look around stupidly and do nothing!"). Keep MegaMud's own
   records for all of these.
 - **`Spell` 0** marks a realm-wide row: one text, several possible sources, effects only those every
-  source shares (generic 3.8). It names no spell.
+  source shares (generic 3.8). It names no spell. Since R2.21 a status row (`Self` with an `EndMsg`) that
+  only one spell prints carries that spell, monster-only and hostile spells included (86 / 145 / 102 rows
+  on v1.11p / Paradigm / MudRev). A status row that still has `Spell` 0 is printed by two or more spells,
+  and its words are ones all of them have.
 - **Tokens**: `{attacker}` appears only on damage-shield rows (the creature your shield hit). `{?}` is a
   placeholder whose text NMR cannot know; a few lines have it because the realm's message does not fit the
   arguments the engine passes (R2.20 lists the cases on the three samples). All are in
@@ -78,6 +81,20 @@ MegaMud2 repository are the authority. This file keeps only what is particular t
 - **Part 9 (2026-12-10)**: MegaMMUD confirmed R2.20 in the three exports and asked for nothing more.
   The monster figures `AvgDmg`, `AvgDmgPhys`, `AvgDmgSpell`, `AttTrue%-n` and `ScriptValue` come from
   a simulation with random rolls, so they differ a little between two exports of the same data.
+- **R2.21 (2026-12-11, after `MME_MESSAGES_NMR_STATUS_LINES.md`)**: a status row that exactly one spell
+  prints gets that spell's number and name, so its status words reach MegaMMUD. Every line of the review
+  has a verdict and its spell numbers in `docs/MME_MESSAGES_STATUS_LINES_REVIEW.md`. Most section 1 lines
+  pair a status with spells that do something else (Confusion 100 stuns rather than holds; darkness spells
+  use Illusion, not blindness; several start lines are fumble or cast lines); "You are regenerating
+  quickly!" is `HealOverTime`. No spell in the three realms has Paralyze (75) or Sleep (170), so `Sleep`
+  never appears. Two new words, decided by the owner the same day: `Stunned` (Confusion 100 or more:
+  every command, attack and cast fails; always with `Confused`), on 8 / 9 / 8 status rows ("You are
+  paralyzed!", "You are transformed into stone!", "You are unconscious.", the sleep lines, ...); and
+  `Darkness` (Illuminate -998 to -1: darker, not blind), on 2 / 6 / 2. Illuminate -999 or less now gives
+  `Blinded`: "You are enveloped in darkness!", "An unnatural darkness surrounds you!" (not Paradigm, where
+  it is `Darkness`), "You are caught in a cocoon!", "A sandstorm surrounds you!". Spells a learnable spell
+  chains to through EndCast now count as player-cast, so they get Cast rows ("Icy hail pelts everyone in
+  the room.").
 
 ## 5. Checking
 

@@ -174,7 +174,7 @@ $leak = 0
 # Cast rows are exempt: a player or item spell keeps its cast line, standard form or not (own-name lines: below).
 # So is a Self row with a status word: a spell with a status ability and no status line of its own keeps its
 # incoming line, standard or not.
-$statusWords = @("Poisoned","Confused","Blinded","Held","Fear","Mute","Sleep")
+$statusWords = @("Poisoned","Confused","Stunned","Blinded","Darkness","Held","Fear","Mute","Sleep")
 foreach ($r in $rows) { if ($r.Kind -eq "Cast") { continue }; if ($r.Kind -eq "Self" -and @(([string]$r.Effects).Split(",") | Where-Object { $statusWords -contains $_ }).Count -gt 0) { continue }; $pats = $rx; if (@(([string]$r.Effects).Split(",")) -contains "Monster") { $pats = $rx + $rxMon }; foreach ($p in $pats) { if ($r.MsgText -cmatch $p) { $leak++; if ($leak -le 8) { Write-Output ("      standard-form row exported: [{0}] {1}" -f $r.Kind, $r.MsgText) }; break } } }
 if ($leak -eq 0) { Pass "no standard-form lines exported" } else { Fail "$leak standard-form lines exported" }
 $plain = 0
@@ -282,6 +282,16 @@ if ($hasSpell) {
   if ($df -eq 0) { Pass "dark force has no Cast row unless an item casts it" } else { Fail "dark force has $df Cast rows of spells no item casts" }
 } else { ExpectNone "dark force has no Cast row (monster-only)" "SELECT COUNT(*) AS Cnt FROM Messages WHERE [Name]='dark force' AND Kind='Cast'" }
 ExpectNone "dark force standard incoming line absent" "SELECT COUNT(*) AS Cnt FROM Messages WHERE [Msg]='You are struck by a dark force for {dmg} damage!'"
+# a status row that one named spell prints carries its number and name; one that several print stays realm-wide (R2.21)
+if ($hasSpell) {
+  Expect "blinded by the sand: status row of one spell (sand blind) carries its number and name" "SELECT * FROM Messages WHERE [Msg]='You are blinded by the sand!' AND Kind='Self'" { param($r) $r.Spell -gt 0 -and $r.Name -ne $r.Msg -and $r.Effects -match "Blinded" }
+  ExpectNone "legs paralyzed (several hold spells) stays realm-wide" "SELECT COUNT(*) AS Cnt FROM Messages WHERE [Msg]='Your legs are paralyzed!' AND Kind='Self' AND Spell<>0"
+}
+# Confusion 100 or more stuns; Illuminate -999 or less blinds, -998 to -1 darkens (R2.21)
+Expect "unconscious (mistweed, Confusion 100) is Stunned" "SELECT * FROM Messages WHERE [Msg]='You are unconscious.' AND Kind='Self' AND EndMsg<>''" { param($r) $r.Effects -match "Confused" -and $r.Effects -match "Stunned" }
+Expect "enveloped in darkness (Illuminate -9999 and blind globe) is Blinded" "SELECT * FROM Messages WHERE [Msg]='You are enveloped in darkness!' AND Kind='Self'" { param($r) $r.Effects -match "Blinded" }
+ExpectNone "no row is both Blinded and Darkness" "SELECT COUNT(*) AS Cnt FROM Messages WHERE Effects LIKE '%Blinded%' AND Effects LIKE '%Darkness%'"
+ExpectNone "deathly afraid (Confusion 10-40) is not Stunned" "SELECT COUNT(*) AS Cnt FROM Messages WHERE [Msg]='You are deathly afraid!' AND Effects LIKE '%Stunned%'"
 Expect "hold person Held (Name = Msg)" "SELECT * FROM Messages WHERE [Msg]='Your legs are paralyzed!' AND Kind='Self'" { param($r) ($r.Name -eq $r.Msg -or $r.Msg.EndsWith($r.Name + " for {dmg} damage!") -or $r.Msg.EndsWith($r.Name + " {dmg} damage!")) -and $r.Effects -match "Held" }
 Expect "a death text row exists (Other, Death)" "SELECT TOP 1 * FROM Messages WHERE Kind='Other' AND Effects='Death'" { param($r) $r.Msg -ne "" }
 ExpectNone "no death text for monsters worth 1 exp or less (practice dummy)" "SELECT COUNT(*) AS Cnt FROM Messages WHERE [Name]='practice dummy'"
@@ -342,7 +352,8 @@ if (-not ($itemCols -contains "UseCode")) { Fail "Items lacks UseCode" } else {
   Expect "jade amulet is usable (code #ja.., use spell)" "SELECT Items.*, UseCode AS Msg FROM Items WHERE [Name]='jade amulet'" { param($r) $r.Msg -like "#ja*" -and (ItemSpells $r).Use.Count -gt 0 }
 }
 if (-not $hasSpell) { Fail "Messages lacks Spell" } else {
-  # rows of one spell carry its number: every Cast row, and the named Self rows of a friendly player or item spell.
+  # rows of one spell carry its number: every Cast row, the named Self rows of a friendly player or item spell, and
+  # (R2.21) a status row (Self, with an EndMsg) that exactly one named spell prints, whatever the spell.
   # A spell's rows are named after it (text-named when its name is blank), never after an item that casts it.
   $spellName = @{}; $endCast = @{}
   foreach ($sp in @(Q $cnNew "SELECT * FROM Spells")) {
@@ -364,8 +375,8 @@ if (-not $hasSpell) { Fail "Messages lacks Spell" } else {
   }
   if ($badSpell -eq 0) { Pass "Spell: on every Cast row, never on Other rows, and a row with a spell is named after it (not after an item)" } else { Fail "$badSpell rows with a wrong or missing Spell" }
   if ($markers -eq 0) { Pass "no Use / OnHit markers (the Spell column replaces them)" } else { Fail "$markers rows still carry Use / OnHit" }
-  # only spells players can learn (Learnable, or taught by an item: ability 42) or items cast (directly, or through
-  # EndCast from an item spell) have rows with their number; without Learnable flags (an "Export Only" run) NMR falls
+  # only spells players can learn (Learnable, or taught by an item: ability 42; or reached from one through EndCast)
+  # or items cast (directly, or through EndCast from an item spell) have rows with their number; without Learnable flags (an "Export Only" run) NMR falls
   # back to the magery type, so the check is skipped
   $learnable = @{}; foreach ($sp in @(Q $cnNew "SELECT [Number] FROM Spells WHERE Learnable<>0")) { $learnable[[string]$sp.Number] = $true }
   if ($learnable.Count -gt 0) {
@@ -378,12 +389,21 @@ if (-not $hasSpell) { Fail "Messages lacks Spell" } else {
       $sp = ItemSpells $it; foreach ($x in @($sp.Use) + @($sp.Hit)) { if ($x) { $todo += $x.Split(":")[0] } }
       for ($i=0; $i -lt 20; $i++) { if ([int]$it["Abil-$i"] -eq 42 -and [int]$it["AbilVal-$i"] -gt 0) { $learnable[[string]$it["AbilVal-$i"]] = $true } }
     }
+    # a spell a learnable spell reaches through EndCast is cast by the player too (R2.21)
+    $lt = @($learnable.Keys); $ld = 0
+    while ($lt.Count -gt 0 -and $ld -le 10) {
+      $ln = @(); foreach ($x in $lt) { if ($endCast.ContainsKey($x)) { foreach ($y in $endCast[$x]) { if (-not $learnable.ContainsKey($y)) { $learnable[$y] = $true; $ln += $y } } } }
+      $lt = $ln; $ld++
+    }
     $depth = 0
     while ($todo.Count -gt 0 -and $depth -le 10) {
       $nxt = @(); foreach ($x in $todo) { if (-not $itemCast.ContainsKey($x)) { $itemCast[$x] = $true; if ($endCast.ContainsKey($x)) { $nxt += $endCast[$x] } } }
       $todo = $nxt; $depth++
     }
-    $stray = @($allRows | Where-Object { $_.Spell -gt 0 -and -not $learnable.ContainsKey([string]$_.Spell) -and -not $itemCast.ContainsKey([string]$_.Spell) })
+    # a status row of one spell is that spell's row even when no player learns or casts it (R2.21)
+    $stray = @($allRows | Where-Object { $_.Spell -gt 0 -and -not ($_.Kind -eq "Self" -and $_.EndMsg -ne "") -and -not $learnable.ContainsKey([string]$_.Spell) -and -not $itemCast.ContainsKey([string]$_.Spell) })
+    $hostile = @($allRows | Where-Object { $_.Spell -gt 0 -and $_.Kind -eq "Self" -and $_.EndMsg -ne "" -and -not $learnable.ContainsKey([string]$_.Spell) -and -not $itemCast.ContainsKey([string]$_.Spell) }).Count
+    Write-Output "INFO  status rows of one spell no player learns or casts (they carry its number, R2.21): $hostile"
     foreach ($r in ($stray | Select-Object -First 5)) { Write-Output ("      [{0}] spell {1} '{2}' is neither learnable nor item-cast: {3}" -f $r.Kind, $r.Spell, $r.Name, $r.Msg) }
     if ($stray.Count -eq 0) { Pass "rows with a Spell belong to learnable (kai included) or item-cast spells only ($($itemCast.Count) item-cast spells, chains included)" } else { Fail "$($stray.Count) rows carry a spell no player learns and no item casts" }
   } else { Write-Output "SKIP  no spell is marked Learnable; the learnable / item-cast check needs the cross-reference data" }
