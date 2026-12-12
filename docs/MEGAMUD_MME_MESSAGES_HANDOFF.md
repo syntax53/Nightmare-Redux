@@ -47,7 +47,7 @@ MegaMud2 repository are the authority. This file keeps only what is particular t
   records for all of these.
 - **`Spell` 0** marks a realm-wide row: one text, several possible sources, effects only those every
   source shares (generic 3.8). It names no spell. Since R2.21 a status row (`Self` with an `EndMsg`) that
-  only one spell prints carries that spell, monster-only and hostile spells included (86 / 145 / 102 rows
+  only one spell prints carries that spell, monster-only and hostile spells included (85 / 145 / 102 rows
   on v1.11p / Paradigm / MudRev). A status row that still has `Spell` 0 is printed by two or more spells,
   and its words are ones all of them have.
 - **Tokens**: `{attacker}` appears only on damage-shield rows (the creature your shield hit). `{?}` is a

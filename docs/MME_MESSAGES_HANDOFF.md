@@ -348,7 +348,7 @@ share, plus the markers of any of them.
   sand!" is `sand blind`, spell 539, though no player learns or casts it. A row that two or more spells
   print stays realm-wide (`Spell` 0); its effects are the ones they all share, so a client may still
   trust its status words. A spell with a blank name counts as one of the spells but gives no number.
-  On the 2026-12-10 data: 86 / 145 / 102 such rows on v1.11p / Paradigm 1.9.1 / MudRev, 46 / 60 / 57
+  In the exports of 2026-12-12: 85 / 145 / 102 such rows on v1.11p / Paradigm 1.9.1 / MudRev, 47 / 60 / 57
   realm-wide status rows left.
 - **Death text** printed by differently named monsters (compared case-insensitively) loses its monster
   name and becomes a realm-wide row.
@@ -686,6 +686,10 @@ R2.20 (the restored P3 / P6 of 3.6) on the same data.
 | Self | 606 | 464 | 917 | 670 | 843 | 659 |
 | Other | 387 | 321 | 907 | 677 | 496 | 426 |
 | Total | 1,307 | 1,099 | 2,220 | 1,743 | 1,910 | 1,656 |
+
+With R2.21 (exports of 2026-12-12) the same data gives Cast 324 / 406 / 594, Self 464 / 670 / 660, Other
+321 / 677 / 426, total 1,109 / 1,753 / 1,680 on v1.11p / Paradigm / MudRev: the new rows are the Cast rows
+of spells chained from learnable spells (3.4), plus one status row on MudRev.
 
 The older stock v1.11p export of 2026-11-01 (before the December changes, with 107 fixed chase and
 entrance rows and the own-name cast lines) had:
