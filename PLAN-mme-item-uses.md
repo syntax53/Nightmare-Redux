@@ -332,4 +332,9 @@ From MegaMMUD's first import of the exports (`MME_MESSAGES_NMR_FINDINGS.md`, Meg
   (`dictUseCodeKept`, keyed by number and lower-case name); where an older export gave several items one
   code, the lowest-numbered one keeps it. `HasCurrentSchema` is unchanged (it does not need the dropped
   columns).
+- **Retained rows lose a shared code (PR #49 review).** Updating an export keeps the rows of items no longer
+  in the dat. Where such a row held the same code as a lower-numbered row, it kept that code, since
+  `ExportItems` never visits it, and two rows shared one. `PrepareUseCodes` now notes those rows
+  (`dictUseCodeLoser`), `ExportItems` drops each one it visits (it gets its own code there), and
+  `RecodeRetainedUseCodes` gives every one left a new code once every item in the dat has its code.
 - Not run yet: a build and export with these changes, and the verify script against it.

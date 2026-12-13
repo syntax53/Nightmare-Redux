@@ -687,6 +687,7 @@ Dim dictTBCastSpells As Dictionary 'spells textblocks cast (not teach), for the 
 Dim dictRefItems As Dictionary 'items a textblock or room exit references, for AddReferencedInvisItems
 Dim dictUseCodeOwner As Dictionary 'UseCode -> number (as a string) of the item it belongs to, for ExportItems
 Dim dictUseCodeKept As Dictionary 'item number & vbTab & lower-case name -> the code an updated export holds for it
+Dim dictUseCodeLoser As Dictionary 'item number -> name, of a row in an updated export whose code a lower-numbered row holds too
 Private Type LairInfoType
     sGroupIndex As String
     sMobList As String
@@ -5501,6 +5502,8 @@ lblPanel(1).Caption = recnum
 Do While nStatus = 0 And bStopExport = False
     
     RowToStruct Itemdatabuf.buf, ItemFldMap, Itemrec, LenB(Itemrec)
+    'this item gets its own code below
+    If dictUseCodeLoser.Exists(CStr(Itemrec.Number)) Then dictUseCodeLoser.Remove CStr(Itemrec.Number)
     
     recnum = Itemrec.Number
     If nProgressCount >= nProgressInterval Then
@@ -5600,9 +5603,35 @@ Do While nStatus = 0 And bStopExport = False
     
 Loop
 
+If bStopExport = False Then Call RecodeRetainedUseCodes
+
 Set dictUseCodeOwner = Nothing
 Set dictUseCodeKept = Nothing
+Set dictUseCodeLoser = Nothing
 
+End Sub
+
+'Rows of an updated export that are no longer in the item dat keep their old values, the UseCode included. Where
+'such a row shares its code with a lower-numbered row (an export made when items of one name shared it), it gets a
+'new code, so no two rows hold one code. Runs after every item in the dat has its code.
+Private Sub RecodeRetainedUseCodes()
+Dim vKey As Variant
+On Error GoTo error:
+
+If dictUseCodeLoser.Count = 0 Then Exit Sub
+tabItems.Index = "pkItems"
+For Each vKey In dictUseCodeLoser.Keys
+    tabItems.Seek "=", CLng(vKey)
+    If Not tabItems.NoMatch Then
+        tabItems.Edit
+        tabItems.Fields("UseCode") = ItemUseCode(CLng(vKey), dictUseCodeLoser.Item(vKey))
+        tabItems.Update
+    End If
+Next vKey
+
+Exit Sub
+error:
+Call HandleError("RecodeRetainedUseCodes")
 End Sub
 
 'True when the Items table still has the UseSpells / HitSpells columns, which an export made by a test build of
@@ -5634,6 +5663,8 @@ Set dictUseCodeOwner = New Dictionary
 dictUseCodeOwner.CompareMode = vbBinaryCompare
 Set dictUseCodeKept = New Dictionary
 dictUseCodeKept.CompareMode = vbBinaryCompare
+Set dictUseCodeLoser = New Dictionary
+dictUseCodeLoser.CompareMode = vbBinaryCompare
 
 If bUpdateExistingADB = False Then Exit Sub
 If tabItems.RecordCount = 0 Then Exit Sub
@@ -5650,6 +5681,8 @@ Do While Not tabItems.EOF
         If Not dictUseCodeOwner.Exists(sCode) Then
             dictUseCodeOwner.add sCode, sNum
             dictUseCodeKept.add sNum & vbTab & sLName, sCode
+        ElseIf Not dictUseCodeLoser.Exists(sNum) Then
+            dictUseCodeLoser.add sNum, Trim(Replace(tabItems.Fields("Name") & "", Chr(0), ""))
         End If
     End If
     tabItems.MoveNext

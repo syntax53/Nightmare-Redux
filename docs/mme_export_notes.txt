@@ -124,7 +124,8 @@ keeps only the Effects every source behind it has, plus the markers (Fail, Trap,
 of any of them, since the line does not say which source printed it. A realm-wide status row (Self, with an
 EndMsg) that exactly one named spell prints takes that spell's number and name, whatever its target type and
 whether or not players learn or cast it ("You are blinded by the sand!" is sand blind, spell 539); a status row
-that two or more spells print keeps Spell 0. A Self line that is the "you" form of a Cast or Other line
+that two or more spells print keeps Spell 0, a friendly player or item spell whose own row has the same lines
+counted among them. A Self line that is the "you" form of a Cast or Other line
 ("{target}" read as "you", "{target}'s" as "your") is not exported separately: clients must accept
 "you"/"your" wherever {target} appears and treat the line as being about themselves when it does.
 Death texts are exported only for monsters that regenerate or are game-limited and award more

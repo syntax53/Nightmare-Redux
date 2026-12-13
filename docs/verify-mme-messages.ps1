@@ -290,6 +290,7 @@ if ($hasSpell) {
 # Confusion 100 or more stuns; Illuminate -999 or less blinds, -998 to -1 darkens (R2.21)
 Expect "unconscious (mistweed, Confusion 100) is Stunned" "SELECT * FROM Messages WHERE [Msg]='You are unconscious.' AND Kind='Self' AND EndMsg<>''" { param($r) $r.Effects -match "Confused" -and $r.Effects -match "Stunned" }
 Expect "enveloped in darkness (Illuminate -9999 and blind globe) is Blinded" "SELECT * FROM Messages WHERE [Msg]='You are enveloped in darkness!' AND Kind='Self'" { param($r) $r.Effects -match "Blinded" }
+ExpectNone "status line a player spell's row also holds stays realm-wide (You feel lucky!: bless, chant, dark blessing)" "SELECT COUNT(*) AS Cnt FROM Messages WHERE [Msg]='You feel lucky!' AND Kind='Self' AND [Name]='dark blessing'"
 ExpectNone "no row is both Blinded and Darkness" "SELECT COUNT(*) AS Cnt FROM Messages WHERE Effects LIKE '%Blinded%' AND Effects LIKE '%Darkness%'"
 ExpectNone "deathly afraid (Confusion 10-40) is not Stunned" "SELECT COUNT(*) AS Cnt FROM Messages WHERE [Msg]='You are deathly afraid!' AND Effects LIKE '%Stunned%'"
 Expect "hold person Held (Name = Msg)" "SELECT * FROM Messages WHERE [Msg]='Your legs are paralyzed!' AND Kind='Self'" { param($r) ($r.Name -eq $r.Msg -or $r.Msg.EndsWith($r.Name + " for {dmg} damage!") -or $r.Msg.EndsWith($r.Name + " {dmg} damage!")) -and $r.Effects -match "Held" }

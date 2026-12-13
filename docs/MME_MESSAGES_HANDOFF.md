@@ -347,9 +347,11 @@ share, plus the markers of any of them.
   spell prints takes that spell's number and name when the table is written. "You are blinded by the
   sand!" is `sand blind`, spell 539, though no player learns or casts it. A row that two or more spells
   print stays realm-wide (`Spell` 0); its effects are the ones they all share, so a client may still
-  trust its status words. A spell with a blank name counts as one of the spells but gives no number.
-  In the exports of 2026-12-12: 85 / 145 / 102 such rows on v1.11p / Paradigm 1.9.1 / MudRev, 47 / 60 / 57
-  realm-wide status rows left.
+  trust its status words. A spell with a blank name counts as one of the spells but gives no number. So
+  does a friendly player or item spell whose own row (3.4) holds the same `Msg` and `EndMsg`: "You feel
+  lucky!" is bless's row and chant's row, and the realm-wide row that dark blessing also prints keeps 0.
+  Counted on the 2026-12-12 exports with that rule: 78 / 134 / 84 such rows on v1.11p / Paradigm 1.9.1 /
+  MudRev, 54 / 71 / 75 realm-wide status rows left.
 - **Death text** printed by differently named monsters (compared case-insensitively) loses its monster
   name and becomes a realm-wide row.
 - **"You" duplicates**: after all passes, a nameless `Self` row without an `EndMsg` is dropped when its

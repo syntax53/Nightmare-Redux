@@ -478,6 +478,39 @@ Call HandleError("NormalizeWith")
 mbFailed = True
 End Function
 
+'True when sWord is in sText as a whole word: no letter or digit right before or after it. Case ignored.
+Private Function HasWord(ByVal sText As String, ByVal sWord As String) As Boolean
+Dim nPos As Long, nEnd As Long, bStart As Boolean
+On Error GoTo error:
+
+HasWord = False
+If sWord = "" Then Exit Function
+nPos = InStr(1, sText, sWord, vbTextCompare)
+Do While nPos > 0
+    bStart = True
+    If nPos > 1 Then
+        If Mid$(sText, nPos - 1, 1) Like "[A-Za-z0-9]" Then bStart = False
+    End If
+    If bStart Then
+        nEnd = nPos + Len(sWord)
+        If nEnd > Len(sText) Then
+            HasWord = True
+            Exit Function
+        End If
+        If Not Mid$(sText, nEnd, 1) Like "[A-Za-z0-9]" Then
+            HasWord = True
+            Exit Function
+        End If
+    End If
+    nPos = InStr(nPos + 1, sText, sWord, vbTextCompare)
+Loop
+
+Exit Function
+error:
+Call HandleError("HasWord")
+mbFailed = True
+End Function
+
 'True when the raw line has a letter or digit outside its %s / %d placeholders
 Private Function HasOwnText(ByVal sLine As String) As Boolean
 Dim nPos As Long, nLen As Long, sCh As String
@@ -758,7 +791,7 @@ CleanName = sLine
 End Function
 
 Private Sub FinalizeRows(rs As DAO.Recordset)
-Dim dictYou As Scripting.Dictionary, sVariant As String, sName As String
+Dim dictYou As Scripting.Dictionary, sVariant As String, sName As String, dictSpellStatus As Scripting.Dictionary
 Dim i As Long, j As Long, nID As Long
 On Error GoTo error:
 
@@ -786,11 +819,23 @@ For i = 0 To mRowCount - 1
     End If
 Next i
 
+'status lines that a spell's own row (a friendly player or item spell) holds: a realm-wide row with the same
+'lines is printed by that spell too, so it is not the row of one spell
+Set dictSpellStatus = New Scripting.Dictionary
+dictSpellStatus.CompareMode = vbBinaryCompare
+For i = 0 To mRowCount - 1
+    If mRowSpell(i) > 0 And mRowKind(i) = "Self" And Not mRowEnd(i) = "" Then
+        sVariant = mRowMsg(i) & vbTab & mRowEnd(i)
+        If Not dictSpellStatus.Exists(sVariant) Then dictSpellStatus.Add sVariant, i
+    End If
+Next i
+
 nID = 1
 For i = 0 To mRowCount - 1
     If Not mRowDrop(i) Then
         'a realm-wide status row (Self, with an EndMsg) that exactly one named spell prints is that spell's row
-        If mRowSpell(i) = 0 And mRowSrc(i) > 0 And mRowKind(i) = "Self" And Not mRowEnd(i) = "" Then
+        If mRowSpell(i) = 0 And mRowSrc(i) > 0 And mRowKind(i) = "Self" And Not mRowEnd(i) = "" _
+            And Not dictSpellStatus.Exists(mRowMsg(i) & vbTab & mRowEnd(i)) Then
             mRowSpell(i) = mRowSrc(i)
             mRowName(i) = mRowSrcName(i)
         End If
@@ -1394,8 +1439,8 @@ If sText = "" Then Exit Function
 If InStr(1, sText, "{dmg}", vbBinaryCompare) = 0 Then
     bStandard = IsStandardForm(mReP7, sText)
     If bStandard And Not Trim(sName) = "" Then
-        'names the spell itself: no row
-        If InStr(1, sText, " " & Trim(sName), vbTextCompare) > 0 Then Exit Function
+        'names the spell itself (the whole name, not part of a longer word): no row
+        If HasWord(sText, Trim(sName)) Then Exit Function
     End If
 Else
     bStandard = IsStandardForm(mReP1, sText) Or IsStandardForm(mReP3, sText) Or IsStandardForm(mReP4, sText)
@@ -1487,7 +1532,7 @@ End Function
 'CastMsgB line 2 (what the target sees): Self, named sRowName, for spell nSpell
 Private Function SpellIncomingRow(ByVal sRowName As String, ByVal nSpell As Long, ByVal sName As String, ByVal sSrc As String, _
     ByVal nDesc As Long, ByVal bShort As Boolean, ByVal sEffects As String) As Long
-Dim sRaw As String, sText As String, sList As String, bFlag As Boolean, bExport As Boolean
+Dim sRaw As String, sText As String, sList As String, bFlag As Boolean, bExport As Boolean, bFlag2 As Boolean
 On Error GoTo error:
 
 SpellIncomingRow = 0
@@ -1518,7 +1563,10 @@ End If
 If bExport = False And nDesc > 1 And InStr(1, sText, "{dmg}", vbBinaryCompare) = 0 Then
     'a status text (printed right after this line) plus a wear-off text already show the effect starting and
     'ending; when the status message lacks either one, this line is the client's only sign of the effect
-    If ReadMsgLine(nDesc, 3, sSrc, "desc") = "" Or ReadMsgLine(nDesc, 1, sSrc, "desc") = "" Then bExport = True
+    '(as the status row has them, normalized: a line of placeholders only is no text)
+    bFlag2 = False
+    If NormalizeWith(ReadMsgLine(nDesc, 3, sSrc, "desc"), "", bFlag2) = "" Then bExport = True
+    If NormalizeWith(ReadMsgLine(nDesc, 1, sSrc, "desc"), sName, bFlag2) = "" Then bExport = True
 End If
 If bExport = False Then Exit Function
 
@@ -1711,28 +1759,32 @@ mbFailed = True
 SpellAbilityRoll = False
 End Function
 
-'HPRegen (123) / ManaRgn (145): True when the spell can give some. The values of the slots add up; a slot with 0 adds
-'the spell's rolled value on the stock engine (wccmmud update_dynamic_stats), so on a stock export it counts when the
-'top of the spell's range, with its level increase, is above 0, a range that also reaches below 0 included (owner's
-'choice). GreaterMUD (Paradigm) gives nothing for 0.
+'HPRegen (123) / ManaRgn (145): True when the spell can give some. The values of the slots add up; on the stock engine
+'(wccmmud update_dynamic_stats) each slot with 0 adds the spell's rolled value, so on a stock export it counts when
+'the fixed slots plus the top of the spell's range, with its level increase, once per slot of 0, are above 0; a range
+'that also reaches below 0 included (owner's choice). GreaterMUD (Paradigm) gives nothing for 0.
 Private Function SpellRegenGives(ByVal nAbil As Integer) As Boolean
-Dim x As Integer, bZero As Boolean, nTop As Long
+Dim x As Integer, nZero As Long, nTop As Long
 On Error GoTo error:
 
 SpellRegenGives = False
-bZero = False
+nZero = 0
 For x = 0 To 9
-    If Spellrec.AbilityA(x) = nAbil And Spellrec.AbilityB(x) = 0 Then bZero = True
+    If Spellrec.AbilityA(x) = nAbil And Spellrec.AbilityB(x) = 0 Then nZero = nZero + 1
 Next x
-If SpellAbilitySum(nAbil) > 0 Then
-    SpellRegenGives = True
-ElseIf bZero And Not mbGmud Then
+If nZero = 0 Or mbGmud Then
+    If SpellAbilitySum(nAbil) > 0 Then SpellRegenGives = True
+Else
     nTop = Spellrec.Max
     If Spellrec.MaxIncrease > 0 And Spellrec.LVLSMaxIncr > 0 Then
-        'no level cap: the increase grows with the caster's level
-        If Spellrec.LevelCap < 1 Then nTop = 1 Else nTop = nTop + (CLng(Spellrec.MaxIncrease) * Spellrec.LevelCap) \ Spellrec.LVLSMaxIncr
+        'no level cap: the increase grows with the caster's level, without end
+        If Spellrec.LevelCap < 1 Then
+            SpellRegenGives = True
+            Exit Function
+        End If
+        nTop = nTop + (CLng(Spellrec.MaxIncrease) * Spellrec.LevelCap) \ Spellrec.LVLSMaxIncr
     End If
-    If nTop > 0 Then SpellRegenGives = True
+    If SpellAbilitySum(nAbil) + nZero * nTop > 0 Then SpellRegenGives = True
 End If
 
 Exit Function
