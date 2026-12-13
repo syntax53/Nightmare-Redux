@@ -186,7 +186,7 @@ $own = 0
 foreach ($r in $allRows) {
   if ($r.Kind -ne "Cast" -or $r.Msg.Contains("{dmg}") -or $r.Msg -cnotmatch '^You (cast|invoke|sing) ') { continue }
   $sn = $ownName[[string]$r.Spell]; if (-not $sn) { continue }
-  if ($r.Msg.IndexOf(" " + $sn, [StringComparison]::OrdinalIgnoreCase) -ge 0) { $own++; if ($own -le 5) { Write-Output ("      own-name cast line exported: " + $r.Msg) } }
+  if ($r.Msg -imatch ('(?<![A-Za-z0-9])' + [regex]::Escape($sn) + '(?![A-Za-z0-9])')) { $own++; if ($own -le 5) { Write-Output ("      own-name cast line exported: " + $r.Msg) } }
 }
 if ($own -eq 0) { Pass "no 'You cast <own name> ...' line without an amount exported" } else { Fail "$own own-name cast lines without an amount exported" }
 
@@ -217,19 +217,20 @@ $c = Count $cnNew "SELECT COUNT(*) AS Cnt FROM Items WHERE HitVerbs LIKE '%[%]%'
 if ($c -eq 0) { Pass "no placeholder left in weapon verbs" } else { Fail "$c items have a placeholder in their weapon verbs" }
 if ($hasSpell) {
   # the sign of an ability decides its word, as the engine applies it: the rows of one spell carry that spell's words
-  # HPRegen / ManaRgn of 0: the spell's rolled value on the stock engine (counts when the top of the range, with
-  # its level increase, is above 0), nothing on GreaterMUD (Info.Legit = 2)
+  # HPRegen / ManaRgn of 0: the spell's rolled value on the stock engine (counts when the fixed slots plus the top
+  # of the range, with its level increase, once per slot of 0, are above 0), nothing on GreaterMUD (Info.Legit = 2)
   $gmud = $false
   $inf = @(Q $cnNew "SELECT * FROM Info")
   if ($inf.Count -gt 0) { $gmud = ([string]$inf[0]["Legit"] -eq "2") }
   $sign = @{}
   foreach ($sp in @(Q $cnNew "SELECT * FROM Spells")) {
-    $s = @{}; foreach ($a in 1,17,18,123,145,150) { $s["has$a"] = $false; $s["sum$a"] = 0; $s["zero$a"] = $false }
-    for ($i=0; $i -lt 10; $i++) { $a = [int]$sp["Abil-$i"]; if ($s.ContainsKey("has$a")) { $s["has$a"] = $true; $s["sum$a"] += [int]$sp["AbilVal-$i"]; if ([int]$sp["AbilVal-$i"] -eq 0) { $s["zero$a"] = $true } } }
+    $s = @{}; foreach ($a in 1,17,18,123,145,150) { $s["has$a"] = $false; $s["sum$a"] = 0; $s["zero$a"] = 0 }
+    for ($i=0; $i -lt 10; $i++) { $a = [int]$sp["Abil-$i"]; if ($s.ContainsKey("has$a")) { $s["has$a"] = $true; $s["sum$a"] += [int]$sp["AbilVal-$i"]; if ([int]$sp["AbilVal-$i"] -eq 0) { $s["zero$a"]++ } } }
     $s["mend"] = ($s.has18 -and $s.sum18 -ge 0) -or ($s.has1 -and $s.sum1 -lt 0) -or ($s.has17 -and $s.sum17 -lt 0)
-    $top = [int]$sp["MaxBase"]
-    if ([int]$sp["MaxInc"] -gt 0 -and [int]$sp["MaxIncLVLs"] -gt 0) { if ([int]$sp["Cap"] -lt 1) { $top = 1 } else { $top += [math]::Floor([int]$sp["MaxInc"] * [int]$sp["Cap"] / [int]$sp["MaxIncLVLs"]) } }
-    foreach ($a in 123,145) { $s["gives$a"] = ($s["sum$a"] -gt 0) -or ($s["zero$a"] -and -not $gmud -and $top -gt 0) }
+    $top = [int]$sp["MaxBase"]; $endless = $false
+    if ([int]$sp["MaxInc"] -gt 0 -and [int]$sp["MaxIncLVLs"] -gt 0) { if ([int]$sp["Cap"] -lt 1) { $endless = $true } else { $top += [math]::Floor([int]$sp["MaxInc"] * [int]$sp["Cap"] / [int]$sp["MaxIncLVLs"]) } }
+    # each slot of 0 adds the roll to the fixed slots (stock engine; R2.22): a gain when that can be above 0
+    foreach ($a in 123,145) { if ($s["zero$a"] -eq 0 -or $gmud) { $s["gives$a"] = ($s["sum$a"] -gt 0) } else { $s["gives$a"] = $endless -or ($s["sum$a"] + $s["zero$a"] * $top -gt 0) } }
     $sign[[string]$sp["Number"]] = $s
   }
   $badSign = 0
