@@ -9,9 +9,9 @@ v1.8.4 (12/18/2026)
 -UP: MME items export now lists weapon attack verbs, and each usable item gets its own "#abrv" command code  
 -UP: MME items export now lists sources/references from room commands, e.g. "pry coffin"  
 -UP: MME export now adds "failspell TB#" references  
--UP: MME rooms export adds hidden, non-pickup items to placed items only when a textblock or room exit references them  
+-UP: MME rooms export adds hidden, non-pickup items to placed items only when a textblock or exit references them  
 -UP: Room editor remote action "#" help now gives the right order (highest first if order matters) (#22)  
--FIX: MME export no longer skips a source that prefixes one already listed (e.g. "Textblock #14" after "Textblock #142")  
+-FIX: MME export no longer skips a source that prefixes one already listed ("Textblock #14" after "Textblock #142")  
 -FIX: MME export and monster attack sim now name rob attacks "Rob" instead of "Unknown" (#34)  
 -FIX: MME export/attack sim no longer give monsters with nothing to sim the prior damage split (#29)  
 -FIX: MME export monster script values no longer use the lair value from the previous lookup (#29)  
