@@ -1,6 +1,6 @@
 Nightmare Redux is an editor for the game MajorMUD(r).  
 
-v1.8.4 (11/##/2026)
+v1.8.4 (12/18/2026)
 ------------------------------------------  
 -NEW: Room editor remote action report shows each hidden exit a room is part of and the values needed (#22)  
 -NEW: MME export adds a messages table in a proprietary format specifically to assist in client development  
