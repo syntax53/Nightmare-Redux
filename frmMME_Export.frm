@@ -302,11 +302,21 @@ Begin VB.Form frmMME_Export
          Italic          =   0   'False
          Strikethrough   =   0   'False
       EndProperty
-      Height          =   1995
+      Height          =   2055
       Left            =   120
       TabIndex        =   11
       Top             =   2040
       Width           =   5235
+      Begin VB.CheckBox chkOnly 
+         Caption         =   "Ability List"
+         Enabled         =   0   'False
+         Height          =   195
+         Index           =   9
+         Left            =   3000
+         TabIndex        =   50
+         Top             =   1740
+         Width           =   1215
+      End
       Begin VB.CommandButton cmdQ 
          Caption         =   "?"
          Height          =   255
@@ -376,8 +386,18 @@ Begin VB.Form frmMME_Export
          Index           =   7
          Left            =   4140
          TabIndex        =   22
-         Top             =   1260
+         Top             =   1140
          Width           =   975
+      End
+      Begin VB.CheckBox chkOnly 
+         Caption         =   "Messages"
+         Enabled         =   0   'False
+         Height          =   195
+         Index           =   8
+         Left            =   4140
+         TabIndex        =   49
+         Top             =   1440
+         Width           =   1035
       End
       Begin VB.CheckBox chkOnly 
          Caption         =   "Export Only ..."
@@ -394,7 +414,7 @@ Begin VB.Form frmMME_Export
          Index           =   0
          Left            =   3000
          TabIndex        =   12
-         Top             =   300
+         Top             =   180
          Width           =   1815
       End
       Begin VB.CheckBox chkOnly 
@@ -404,7 +424,7 @@ Begin VB.Form frmMME_Export
          Index           =   6
          Left            =   4140
          TabIndex        =   19
-         Top             =   960
+         Top             =   840
          Value           =   1  'Checked
          Width           =   975
       End
@@ -415,7 +435,7 @@ Begin VB.Form frmMME_Export
          Index           =   5
          Left            =   4140
          TabIndex        =   16
-         Top             =   660
+         Top             =   540
          Value           =   1  'Checked
          Width           =   975
       End
@@ -426,7 +446,7 @@ Begin VB.Form frmMME_Export
          Index           =   4
          Left            =   3000
          TabIndex        =   24
-         Top             =   1560
+         Top             =   1440
          Width           =   1215
       End
       Begin VB.CheckBox chkOnly 
@@ -436,7 +456,7 @@ Begin VB.Form frmMME_Export
          Index           =   3
          Left            =   3000
          TabIndex        =   21
-         Top             =   1260
+         Top             =   1140
          Width           =   1215
       End
       Begin VB.CheckBox chkOnly 
@@ -446,7 +466,7 @@ Begin VB.Form frmMME_Export
          Index           =   2
          Left            =   3000
          TabIndex        =   18
-         Top             =   960
+         Top             =   840
          Width           =   1215
       End
       Begin VB.CheckBox chkOnly 
@@ -456,7 +476,7 @@ Begin VB.Form frmMME_Export
          Index           =   1
          Left            =   3000
          TabIndex        =   15
-         Top             =   660
+         Top             =   540
          Width           =   1215
       End
       Begin VB.CheckBox chkLegit 
@@ -612,6 +632,9 @@ Dim tabMonsters As Recordset
 Dim tabShops As Recordset
 Dim tabRooms As Recordset
 Dim tabLairs As Recordset
+Dim tabMessages As Recordset
+Dim tabTitles As Recordset
+Dim tabAbilities As Recordset
 Dim tabTBInfo As Recordset
 Dim tabTempRS As Recordset
 
@@ -643,6 +666,7 @@ Dim MonGroup() As String
 
 Dim SpellFromContainerRef() As Boolean
 Dim TBFromBadSource() As Boolean
+Dim bRoomCommandItems As Boolean 'add "Room(<command>) <rooms>" to the items' Obtained From (issue #21)
 'note 4/1/2016... I couldn't remember what the hell "TBFromBadSource" was and why i ever programmed it.
 'It looks like it only gets flagged as from bad source if it's a monster greet text or a spell textblock
 'called from an item container opening.  and i believe this indicates that these textblocks only execute
@@ -659,6 +683,11 @@ Dim nDefaultExcludeTo() As Long
 Dim sDefaultExcludeNote() As String
 
 Dim dictLairInfo As New Dictionary
+Dim dictTBCastSpells As Dictionary 'spells textblocks cast (not teach), for the Messages pass; "Casted By" can be truncated
+Dim dictRefItems As Dictionary 'items a textblock or room exit references, for AddReferencedInvisItems
+Dim dictUseCodeOwner As Dictionary 'UseCode -> number (as a string) of the item it belongs to, for ExportItems
+Dim dictUseCodeKept As Dictionary 'item number & vbTab & lower-case name -> the code an updated export holds for it
+Dim dictUseCodeLoser As Dictionary 'item number -> name, of a row in an updated export whose code a lower-numbered row holds too
 Private Type LairInfoType
     sGroupIndex As String
     sMobList As String
@@ -778,7 +807,6 @@ GetLairInfo.nAvgMR = colLairs(x).nAvgMR
 GetLairInfo.nAvgDodge = colLairs(x).nAvgDodge
 'GetLairInfo.nMaxRegen = colLairs(x).nMaxRegen
 GetLairInfo.nAvgDelay = colLairs(x).nAvgDelay
-GetLairInfo.nScriptValue = colLairs(x).nScriptValue
 GetLairInfo.nTotalLairs = colLairs(x).nTotalLairs
 GetLairInfo.sLairRoomNumbers = colLairs(x).sLairRoomNumbers
 GetLairInfo.sNonLairRooms = colLairs(x).sNonLairRooms
@@ -802,6 +830,7 @@ If nMaxRegen > 0 And colLairs(x).nAvgExp > 0 Then
 Else
     colLairs(x).nScriptValue = 0
 End If
+GetLairInfo.nScriptValue = colLairs(x).nScriptValue 'the value for this call's max regen
 out:
 On Error Resume Next
 Exit Function
@@ -920,6 +949,8 @@ chkLegit(1).Value = ReadINI("Settings", "Gmud", sFile, 0)
 chkLegit(2).Value = ReadINI("Settings", "DisableKai", sFile, 0)
 chkExcludeDefault.Value = ReadINI("Settings", "ExcludeDefault", sFile, "1")
 chkNoRooms.Value = ReadINI("Settings", "NoRooms", sFile)
+sTemp = ReadINI("Settings", "RoomCommandItems", sFile, "1")
+bRoomCommandItems = (Len(sTemp) = 0 Or Val(sTemp) <> 0)
 
 lvExludedRooms.ListItems.clear
 sLine = ReadINI("Settings", "ExcludedRooms", sFile)
@@ -993,6 +1024,7 @@ Call WriteINI("Settings", "EnableExcludeRooms", chkExcludeRooms.Value, sFile)
 Call WriteINI("Settings", "HideExcludedRooms", chkHideExcludedRooms.Value, sFile)
 Call WriteINI("Settings", "ExportPath", sExportPath, sFile)
 Call WriteINI("Settings", "NoRooms", chkNoRooms.Value, sFile)
+Call WriteINI("Settings", "RoomCommandItems", IIf(bRoomCommandItems, "1", "0"), sFile)
 
 sTemp = ""
 If lvExludedRooms.ListItems.Count > 0 Then
@@ -1154,7 +1186,7 @@ Select Case Index
     Case 0:
         If chkOnly(0).Value = 1 Then bAction = True
         
-        For x = 1 To 7
+        For x = 1 To 9
             If Not x = 5 And Not x = 6 Then chkOnly(x).Enabled = bAction
         Next x
     Case 1: 'items
@@ -1300,6 +1332,7 @@ If Not fso.FileExists(sConfigFile) Then sConfigFile = App.Path & "\MME-Config.in
 Me.Left = ReadINI("Windows", "MME-Left")
 Me.Top = ReadINI("Windows", "MME-Top")
 
+bRoomCommandItems = True   'on unless the config says RoomCommandItems=0
 Call LoadConfig(sConfigFile)
 
 Call AddDefaultExcludes
@@ -1442,6 +1475,7 @@ Dim x As Long, y As Long ', sPath As String
 Dim sNewPath() As String
 Dim StartTime As Long, nTotalTime As Double, sTotalTime As String
 Dim nTmp As Integer, nStatus As Integer, frmForm As Form
+Dim nMsgWarnings As Long
 
 'UnloadForms (Me.Name)
 Unload frmProgressBar
@@ -1483,7 +1517,12 @@ Set dictLairInfo = New Dictionary
 dictLairInfo.CompareMode = vbTextCompare
 ReDim colLairs(0)
 'ReDim colNONLairs(0)
+Set dictTBCastSpells = New Dictionary
+dictTBCastSpells.CompareMode = vbBinaryCompare
+Set dictRefItems = New Dictionary
+dictRefItems.CompareMode = vbBinaryCompare
 
+nMsgWarnings = 0
 nTmp = CreateDatabase
 Select Case nTmp
     Case 3: 'cancel
@@ -1516,6 +1555,15 @@ Call WriteINI("Settings", "FileName", sDataSource, sConfigFile)
 
 Set DB = OpenDatabase(sDataSource)
 Call OpenTables
+
+If bUpdateExistingADB Then
+    If HasCurrentSchema = False Then
+        MsgBox "This export was made by an older version of NMR and lacks the Messages, Titles or Abilities table or the newest columns (item uses, message spells)." & vbCrLf _
+            & "Create a new export instead of updating this one.", vbExclamation
+        Call CloseDB(True)
+        GoTo ReEnable:
+    End If
+End If
 
 If bUpdateExistingADB Then
     If CheckVersion = False Then
@@ -1648,6 +1696,9 @@ If bStopExport Then GoTo canceled:
 Call ExportRaces
 DoEvents
 If bStopExport Then GoTo canceled:
+If (chkOnly(0).Value = 0) Or (chkOnly(0).Value = 1 And chkOnly(9).Value = 1) Then Call ExportAbilities
+DoEvents
+If bStopExport Then GoTo canceled:
 If (chkOnly(0).Value = 0) Or (chkOnly(0).Value = 1 And chkOnly(7).Value = 1) Then Call ExportShops
 DoEvents
 If bStopExport Then GoTo canceled:
@@ -1658,6 +1709,13 @@ Call ExportVersionInfo
 If bStopExport Then GoTo canceled:
 DoEvents
 If chkOnly(0).Value = 0 Then Call LocateRecords
+If bStopExport Then GoTo canceled:
+
+'messages run after cross-referencing: its Learnable flags tell player spells from monster-only ones
+DoEvents
+If (chkOnly(0).Value = 0) Or (chkOnly(0).Value = 1 And chkOnly(8).Value = 1) Then
+    nMsgWarnings = MME_ExportMessages(tabMessages, sExportPath & "\NMR-Log_MMEMessages.txt", bStopExport, LearnableSpells(), TextblockCastSpells())
+End If
 If bStopExport Then GoTo canceled:
 
 DoEvents
@@ -1683,7 +1741,8 @@ nTotalTime = Timer - StartTime
 sTotalTime = CStr(Round(CDbl(nTotalTime / 60), 2))
 sTotalTime = Left(sTotalTime, InStr(1, sTotalTime, ".") + 2)
 
-MsgBox "Export Complete." & vbCrLf & vbCrLf & "Total time: " & sTotalTime & " minutes.", vbInformation
+MsgBox "Export Complete." & vbCrLf & vbCrLf & "Total time: " & sTotalTime & " minutes." _
+    & IIf(nMsgWarnings > 0, vbCrLf & vbCrLf & nMsgWarnings & " message warnings written to NMR-Log_MMEMessages.txt", IIf(nMsgWarnings < 0, vbCrLf & vbCrLf & "Messages table export FAILED (see the earlier error).", "")), vbInformation
 GoTo ReEnable:
 
 canceled:
@@ -2069,6 +2128,14 @@ If chkOnly(0).Value = 1 Then
         tabItems.Fields("In Game") = 0
         tabItems.Fields("Obtained From") = Chr(0)
         tabItems.Fields("References") = Chr(0)
+        tabItems.Fields("HitVerbs") = Chr(0)
+        tabItems.Fields("HitVerbsOther") = Chr(0)
+        tabItems.Fields("MissVerbs") = Chr(0)
+        tabItems.Fields("UseCode") = Chr(0)
+        If ItemsHasOldSpellLists Then
+            tabItems.Fields("UseSpells") = Chr(0)
+            tabItems.Fields("HitSpells") = Chr(0)
+        End If
         
         For x = 0 To 9
             tabItems.Fields("ClassRest-" & x) = 0
@@ -2209,6 +2276,19 @@ Call HandleError("VerifyOneRecordInDBs")
 Resume out:
     
 End Sub
+'True when sEntry is one of the ", " separated entries of sList. A plain InStr would also find
+'"Room 3/1" in "Room 3/10" or "Textblock #14" in "Textblock #142" and skip them.
+'An empty sEntry counts as listed (there is nothing to add).
+Private Function EntryListed(ByVal sList As String, ByVal sEntry As String) As Boolean
+
+If sEntry = "" Then
+    EntryListed = True
+Else
+    EntryListed = InStr(1, ", " & sList & ", ", ", " & sEntry & ", ") > 0
+End If
+
+End Function
+
 Private Sub MarkShopInGame(ByVal nNum As Long, sFrom As String)
 Dim sTemp As String
 
@@ -2223,7 +2303,7 @@ If tabShops.NoMatch = False Then
     
     'if the "sFrom" is already in the assigned to field, dont do it again
     sTemp = tabShops.Fields("Assigned To")
-    If Not InStr(1, sTemp, sFrom) = 0 Then Exit Sub
+    If EntryListed(sTemp, sFrom) Then Exit Sub
     
     If sTemp = Chr(0) Then
         sTemp = ""
@@ -2266,7 +2346,7 @@ If Not tabMonsters.NoMatch = True Then
 
     'if the "sFrom" is already in the assigned to field, dont do it again
     sTemp = tabMonsters.Fields("Summoned By")
-    If Not InStr(1, sTemp, sFrom) = 0 Then Exit Sub
+    If EntryListed(sTemp, sFrom) Then Exit Sub
     
     If sTemp = Chr(0) Then
         sTemp = ""
@@ -2310,6 +2390,11 @@ If UBound(ItemInGame()) < nNum Then ReDim Preserve ItemInGame(nNum)
 If Not ItemInGame(nNum) Then bSomethingMarkedInGame = True
 ItemInGame(nNum) = True
 
+'hidden room items are exported as placed only when referenced and not gettable (see AddReferencedInvisItems)
+If bReference And Not dictRefItems Is Nothing Then
+    If Not dictRefItems.Exists(CStr(nNum)) Then dictRefItems.add CStr(nNum), True
+End If
+
 'If InStr(1, sFrom, "9494") > 0 Then
 '    Debug.Print ""
 'End If
@@ -2321,8 +2406,9 @@ If tabItems.NoMatch = False Then
     'if the "sFrom" is already in the assigned to field, dont do it again
     sTemp = tabItems.Fields(sField)
     If sFrom = "" Then GoTo nofrom:
-    If Not InStr(1, sTemp, sFrom) = 0 Then Exit Sub
-    
+    'whole entries only ("Room(x) 1/5" is not present because "Room(x) 1/50-52(3%)" is)
+    If EntryListed(sTemp, sFrom) Then Exit Sub
+
     If sTemp = Chr(0) Then
         sTemp = ""
     Else
@@ -2370,7 +2456,7 @@ If tabSpells.NoMatch = False Then
     If bLearned = True And Not sFrom = "" Then
         'if the "sFrom" is already in the assigned to field, dont do it again
         sTemp = tabSpells.Fields("Learned From")
-        If Not InStr(1, sTemp, sFrom) = 0 Then Exit Sub
+        If EntryListed(sTemp, sFrom) Then Exit Sub
         
         If sTemp = Chr(0) Then
             sTemp = ""
@@ -2399,7 +2485,7 @@ If tabSpells.NoMatch = False Then
     Else
         'if the "sFrom" is already in the assigned to field, dont do it again
         sTemp = tabSpells.Fields("Casted By")
-        If Not InStr(1, sTemp, sFrom) = 0 Then Exit Sub
+        If EntryListed(sTemp, sFrom) Then Exit Sub
         
         If sFrom = "" Then GoTo nofrom:
         
@@ -2449,7 +2535,7 @@ If tabTBInfo.NoMatch = True Then
 Else
     'if the "sFrom" is already in the Called From field, dont do it again
     sTemp = tabTBInfo.Fields("Called From")
-    If Not InStr(1, sTemp, sFrom) = 0 Then Exit Sub
+    If EntryListed(sTemp, sFrom) Then Exit Sub
     
     If sTemp = Chr(0) Then
         sTemp = ""
@@ -3437,6 +3523,10 @@ Do While nStatus = 0 And bStopExport = False
     bCleared(0) = CheckTBString(nCurrentTB, decrypted, "checkspell ", TextBlock)
     If bCleared(0) = False Then bCleared(1) = False
     
+    'failspell
+    bCleared(0) = CheckTBString(nCurrentTB, decrypted, "failspell ", TextBlock)
+    If bCleared(0) = False Then bCleared(1) = False
+    
     'checks for ":<textblock>"
     bCleared(0) = CheckTBString(nCurrentTB, decrypted, ":", TextBlock)
     
@@ -3838,6 +3928,387 @@ End If
 
 End Sub
 
+'=====================================================================================
+' Room command item sources   (Nightmare-Redux issue #21 / MMUD-Explorer issue #105)
+'
+' Adds   Room(<command>[|<command>...]) <map/room>[|<map/room>...][(<n>%)]
+' entries to the "Obtained From" column of the Items table for every item that a
+' command of a room's command textblock hands out (giveitem, or through "random").
+'=====================================================================================
+Private Sub ScanRoomCommands()
+Dim nStatus As Integer, nRec As Long, nYesNo As Integer
+Dim dictFound As Dictionary     'command textblock number -> Dictionary of what its commands give
+Dim dictGroups As Dictionary    '"item<Tab>chance<Tab>commands" -> "map/room|map/room|..."
+Dim dictGives As Dictionary
+Dim vKey As Variant, sKey As String, sGroup As String, sRoom As String
+Dim sParts() As String, sEntry As String
+
+On Error GoTo error:
+
+Set dictFound = New Dictionary
+Set dictGroups = New Dictionary
+
+lblPanel(1).Caption = "Scanning Room Commands (0)"
+DoEvents
+
+nStatus = BTRCALL(BGETFIRST, RoomPosBlock, Roomdatabuf, Len(Roomdatabuf), ByVal RoomKeyBuffer, KEY_BUF_LEN, 0)
+
+nRec = 1
+Do While nStatus = 0 And bStopExport = False
+    RoomRowToStruct Roomdatabuf.buf
+
+    If Roomrec.CmdText <= 0 Then GoTo Skip:
+
+    'the same test as at the top of ScanRooms
+    If chkHideExcludedRooms.Value = 1 Then
+        If IsExcludedRoom(Roomrec.MapNumber, Roomrec.RoomNumber, True) Then GoTo Skip:
+    Else
+        If IsExcludedRoom(Roomrec.MapNumber, Roomrec.RoomNumber, False) Then GoTo Skip:
+    End If
+
+    'each command textblock is read once, however many rooms use it
+    sKey = CStr(Roomrec.CmdText)
+    If Not dictFound.Exists(sKey) Then
+        lblPanel(1).Caption = "Scanning Room Commands (" & nRec & ")"
+        dictFound.add sKey, GetRoomCommandGives(Roomrec.CmdText)
+    End If
+    Set dictGives = dictFound(sKey)
+
+    If dictGives.Count > 0 Then
+        sRoom = Roomrec.MapNumber & "/" & Roomrec.RoomNumber
+        For Each vKey In dictGives.Keys
+            'rooms that give the same item with the same chance by the same commands share one entry
+            sGroup = vKey & vbTab & dictGives(vKey)
+            If dictGroups.Exists(sGroup) Then
+                dictGroups(sGroup) = dictGroups(sGroup) & "|" & sRoom
+            Else
+                dictGroups.add sGroup, sRoom
+            End If
+        Next vKey
+    End If
+
+Skip:
+    nStatus = BTRCALL(BGETNEXT, RoomPosBlock, Roomdatabuf, Len(Roomdatabuf), ByVal RoomKeyBuffer, KEY_BUF_LEN, 0)
+    If Not bUseCPU Then DoEvents
+    nRec = nRec + 1
+Loop
+
+If bStopExport Then GoTo out:
+
+'The items are marked only now: TestItemFail (in GetRoomCommandGives) must see the
+'"in game" state the cross reference passes left behind, not these marks.
+'DontMarkInGame = True: these items already have their "Textblock #" reference,
+'only the "Obtained From" text grows.
+For Each vKey In dictGroups.Keys
+    If bStopExport Then Exit For
+    sParts = Split(CStr(vKey), vbTab)       '0 = item number, 1 = chance, 2 = commands
+    sEntry = "Room(" & sParts(2) & ") " & RoomListText(dictGroups(vKey))
+    If Len(sParts(1)) > 0 Then sEntry = sEntry & "(" & sParts(1) & "%)"
+    Call MarkItemInGame(Val(sParts(0)), sEntry, True)
+Next vKey
+
+out:
+Set dictGives = Nothing
+Set dictGroups = Nothing
+Set dictFound = Nothing
+Exit Sub
+
+error:
+Call HandleError("ScanRoomCommands")
+nYesNo = MsgBox("Stop Export?", vbYesNo + vbDefaultButton2 + vbQuestion)
+If nYesNo = vbYes Then
+    bStopExport = True
+    Resume out:
+Else
+    Resume Next
+End If
+
+End Sub
+
+'What the commands of a room command textblock hand out.
+'Returns a Dictionary:  "<item number><Tab><chance>" -> "<command>|<command>..."
+'  chance ""     = the command gives the item itself (giveitem)
+'  chance "18.6" = the item comes out of a "random" textblock, percent as for the chests
+'  chance "?"    = it comes out of one, but the arithmetic gives nothing above 0
+Private Function GetRoomCommandGives(ByVal nTBNumber As Long) As Dictionary
+Dim dictOut As Dictionary
+Dim sData As String, sLower As String, sLine As String, sCommand As String
+Dim nLineStart As Long, nLineEnd As Long, nColon As Long, nSep As Long
+Dim nPos As Long, nKeyPos As Long, nKeyLen As Long, nDigits As Long, nValue As Long
+Dim nGiven() As Long, nGivenCount As Long, bGiven As Boolean
+Dim nChest() As Currency, nDummyArray() As Currency, sTrash() As String, nNest As Long
+Dim nChance As Currency, sChance As String, x As Long, z As Long
+
+On Error GoTo error:
+
+Set dictOut = New Dictionary
+Set GetRoomCommandGives = dictOut
+
+sData = GetWholeTextblock(nTBNumber)
+If Len(sData) = 0 Then GoTo out:
+sLower = LCase(sData)
+
+'a command textblock is made of lines "<command>:<action>:<action>..."
+nLineStart = 1
+Do While nLineStart <= Len(sLower)
+    nLineEnd = InStr(nLineStart, sLower, Chr(10))
+    If nLineEnd = 0 Then nLineEnd = Len(sLower) + 1
+    sLine = Mid(sLower, nLineStart, nLineEnd - nLineStart)
+
+    nColon = InStr(1, sLine, ":")
+    If nColon = 0 Then GoTo next_line:
+
+    'the command is taken from the original text (not the lower case copy)
+    sCommand = CleanRoomCommand(Mid(sData, nLineStart, nColon - 1))
+    If Len(sCommand) = 0 Then GoTo next_line:
+
+    nGivenCount = 0
+    ReDim nGiven(0)
+    Erase nChest()
+    ReDim nChest(1 To 3, 0) '1=number, 2=percent, 3=percent failure (as in ScanContainers)
+    Erase nDummyArray()
+    ReDim nDummyArray(0)
+
+    'look at what follows each ":" of the line
+    nSep = nColon
+    Do While nSep > 0
+        nPos = nSep + 1
+        Do While Mid(sLine, nPos, 1) = " "
+            nPos = nPos + 1
+        Loop
+
+        nKeyPos = nPos
+        nKeyLen = 0
+        If Mid(sLine, nPos, 8) = "giveitem" Then
+            nKeyLen = 8
+        ElseIf Mid(sLine, nPos, 6) = "random" Then
+            nKeyLen = 6
+        End If
+
+        'the word, at least one blank, then the number
+        If nKeyLen > 0 And Mid(sLine, nPos + nKeyLen, 1) = " " Then
+            nPos = nPos + nKeyLen
+            Do While Mid(sLine, nPos, 1) = " "
+                nPos = nPos + 1
+            Loop
+
+            nDigits = 0
+            Do While IsRoomCmdDigit(Mid(sLine, nPos + nDigits, 1))
+                nDigits = nDigits + 1
+            Loop
+
+            nValue = 0
+            If nDigits > 0 And nDigits < 10 Then nValue = Val(Mid(sLine, nPos, nDigits))
+
+            If nValue > 0 Then
+                'an action behind a checkitem / roomitem / takeitem of an item that is
+                'not in the game does not count (the same rule as CheckTBString)
+                If Not TestItemFail(sLower, nLineStart + nKeyPos - 1) Then
+                    If nKeyLen = 8 Then
+                        'giveitem
+                        bGiven = False
+                        For x = 1 To nGivenCount
+                            If nGiven(x) = nValue Then bGiven = True
+                        Next x
+                        If Not bGiven Then
+                            nGivenCount = nGivenCount + 1
+                            ReDim Preserve nGiven(nGivenCount)
+                            nGiven(nGivenCount) = nValue
+                        End If
+                    Else
+                        'random: the items of that textblock and of the ones it draws from
+                        nNest = 0
+                        Call GetRandomTBItems(nChest(), nValue, nNest, 1, False, nDummyArray(), sTrash())
+                    End If
+                End If
+            End If
+        End If
+
+        nSep = InStr(nSep + 1, sLine, ":")
+    Loop
+
+    'what the command gives for sure ...
+    For x = 1 To nGivenCount
+        Call AddRoomCommandGive(dictOut, nGiven(x), "", sCommand)
+    Next x
+
+    '... and what it may give, with the chance worked out as for the chests
+    For z = 0 To UBound(nChest(), 2)
+        If nChest(1, z) > 0 Then
+            bGiven = False
+            For x = 1 To nGivenCount
+                If nGiven(x) = nChest(1, z) Then bGiven = True
+            Next x
+            If Not bGiven Then
+                nChance = Round(nChest(2, z) * 100, 1)
+                If nChance <= 0 Then nChance = Round(nChest(2, z) * 100, 2)
+                If nChance > 0 Then
+                    sChance = "" & nChance
+                Else
+                    sChance = "?"
+                End If
+                Call AddRoomCommandGive(dictOut, CLng(nChest(1, z)), sChance, sCommand)
+            End If
+        End If
+    Next z
+
+next_line:
+    nLineStart = nLineEnd + 1
+Loop
+
+out:
+Erase nGiven()
+Erase nChest()
+Erase nDummyArray()
+Exit Function
+
+error:
+Call HandleError("GetRoomCommandGives-#" & nTBNumber)
+Resume out:
+
+End Function
+
+Private Sub AddRoomCommandGive(ByRef dictOut As Dictionary, ByVal nItem As Long, _
+    ByVal sChance As String, ByVal sCommand As String)
+Dim sKey As String
+
+sKey = nItem & vbTab & sChance
+If dictOut.Exists(sKey) Then
+    'the same item with the same chance from another command of this textblock
+    If InStr(1, "|" & dictOut(sKey) & "|", "|" & sCommand & "|") = 0 Then
+        dictOut(sKey) = dictOut(sKey) & "|" & sCommand
+    End If
+Else
+    dictOut.add sKey, sCommand
+End If
+
+End Sub
+
+Private Function IsRoomCmdDigit(ByVal sChar As String) As Boolean
+Select Case sChar
+    Case "0", "1", "2", "3", "4", "5", "6", "7", "8", "9": IsRoomCmdDigit = True
+End Select
+End Function
+
+'A room command as it is written into the reference: blanks squeezed, and the characters
+'that separate references (", ") or delimit the command ("(", ")", "|") replaced.
+Private Function CleanRoomCommand(ByVal sText As String) As String
+
+sText = Replace(sText, vbTab, " ")
+sText = Replace(sText, vbCr, " ")
+sText = Replace(sText, vbLf, " ")
+Do While InStr(1, sText, "  ") > 0
+    sText = Replace(sText, "  ", " ")
+Loop
+sText = Trim(sText)
+
+sText = Replace(sText, ",", ";")
+sText = Replace(sText, "(", "[")
+sText = Replace(sText, ")", "]")
+sText = Replace(sText, "|", "/")
+
+CleanRoomCommand = sText
+
+End Function
+
+'"17/278|17/287|17/2073|17/2074|17/2075" -> "17/278|17/287|17/2073-2075"
+'(three or more consecutive room numbers of a map are written first-last)
+Private Function RoomListText(ByVal sRooms As String) As String
+Dim sArr() As String, nMap() As Long, nRoom() As Long
+Dim i As Long, j As Long, n As Long, sOut As String
+Dim nTmpMap As Long, nTmpRoom As Long
+
+sArr = Split(sRooms, "|")
+n = UBound(sArr)
+ReDim nMap(n)
+ReDim nRoom(n)
+For i = 0 To n
+    j = InStr(1, sArr(i), "/")
+    nMap(i) = Val(Left(sArr(i), j - 1))
+    nRoom(i) = Val(Mid(sArr(i), j + 1))
+Next i
+
+'The room file's key is read room number first (1/1, 2/1, 3/1 ... 1/2, 2/2 ...),
+'so the list is sorted here: by map, then by room.
+For i = 1 To n
+    nTmpMap = nMap(i)
+    nTmpRoom = nRoom(i)
+    j = i - 1
+    Do While j >= 0
+        If nMap(j) > nTmpMap Or (nMap(j) = nTmpMap And nRoom(j) > nTmpRoom) Then
+            nMap(j + 1) = nMap(j)
+            nRoom(j + 1) = nRoom(j)
+            j = j - 1
+        Else
+            Exit Do
+        End If
+    Loop
+    nMap(j + 1) = nTmpMap
+    nRoom(j + 1) = nTmpRoom
+Next i
+
+i = 0
+Do While i <= n
+    j = i
+    Do While j < n
+        If nMap(j + 1) = nMap(j) And nRoom(j + 1) = nRoom(j) + 1 Then
+            j = j + 1
+        Else
+            Exit Do
+        End If
+    Loop
+
+    If Len(sOut) > 0 Then sOut = sOut & "|"
+    If j - i >= 2 Then
+        sOut = sOut & nMap(i) & "/" & nRoom(i) & "-" & nRoom(j)
+        i = j + 1
+    Else
+        sOut = sOut & nMap(i) & "/" & nRoom(i)
+        i = i + 1
+    End If
+Loop
+
+RoomListText = sOut
+
+End Function
+
+'Part 0 of a textblock followed by its other parts, decrypted
+'(the same BGETEQUAL / BGETNEXT loop as at the top of GetRandomTBItems).
+Private Function GetWholeTextblock(ByVal nTBNumber As Long) As String
+Dim nStatus As Integer, sData As String
+
+On Error GoTo error:
+
+TextblockKey.PartNum = 0
+TextblockKey.Number = nTBNumber
+
+nStatus = BTRCALL(BGETEQUAL, TextblockPosBlock, TextblockDataBuf, _
+    TextblockMaxBufSize, ByVal TextblockKey, KEY_BUF_LEN, 0)
+If Not nStatus = 0 Then Exit Function
+
+Call TextblockRowToStruct(TextblockDataBuf.buf)
+sData = DecryptTextblock(TextblockRec.Data)
+
+If Len(sData) >= 5 Then
+    Do
+        nStatus = BTRCALL(BGETNEXT, TextblockPosBlock, TextblockDataBuf, _
+            TextblockMaxBufSize, ByVal TextblockKeyBuffer, KEY_BUF_LEN, 0)
+        If Not nStatus = 0 Then Exit Do
+        
+        Call TextblockRowToStruct(TextblockDataBuf.buf)
+        If Not (TextblockRec.Number = nTBNumber And TextblockRec.PartNum > 0) Then Exit Do
+        
+        sData = sData & DecryptTextblock(TextblockRec.Data)
+    Loop
+End If
+
+GetWholeTextblock = sData
+
+Exit Function
+error:
+Call HandleError("GetWholeTextblock-#" & nTBNumber)
+
+End Function
 
 Private Sub GetTBItems(ByRef nReturnArray() As Currency, ByVal nTBNumber As Long, _
     ByRef nNest As Long, ByVal bCheckSpells As Boolean, ByRef nReturnSpellArray() As Currency, ByRef sReturnSpellsClasses() As String)
@@ -4175,7 +4646,7 @@ Dim x As Integer, y1 As Integer, y2 As Integer, bTestSkill As Boolean
 Dim nNumber As Long, sWhole As String, sLook As String, sSuffix As String, sClasses As String
 Dim bLearnSpell As Boolean, sChar As String, bItemFail As Boolean, bRandom As Boolean
 Dim bGiveItem As Boolean, bDontMarkInGame As Boolean, bItemReferenceOnly As Boolean, bCheckSpell As Boolean
-Dim sAddText As String, nNumber2 As Long
+Dim sAddText As String, nNumber2 As Long, bFailSpell As Boolean
 
 sWhole = LCase(WholeString)
 sLook = LCase(StringToLookFor)
@@ -4185,6 +4656,7 @@ If Left(sLook, 6) = "random" Then bRandom = True 'random?
 If Left(sLook, 9) = "testskill" Then bTestSkill = True 'testskill
 If Left(sLook, 8) = "giveitem" Then bGiveItem = True
 If Left(sLook, 10) = "checkspell" Then bCheckSpell = True
+If Left(sLook, 9) = "failspell" Then bFailSpell = True
 
 bDontMarkInGame = False
 bItemReferenceOnly = False
@@ -4240,7 +4712,7 @@ nextnumber:
     
     nNumber = Val(Mid(sWhole, y1, y2))
     
-    If bCheckSpell Then
+    If bCheckSpell Or bFailSpell Then
         If nNumber = 0 Then x = y1: GoTo checknext:
         
         y1 = y1 + y2 + 1 'len of string searching (to position y1 at first number)
@@ -4311,6 +4783,9 @@ nextnumber2:
                     End If
                 Else
                     Call MarkSpellInGame(nNumber, "Textblock #" & TBNumber & sSuffix, bLearnSpell)
+                    If nNumber > 0 And Not dictTBCastSpells Is Nothing Then
+                        If Not dictTBCastSpells.Exists(CStr(nNumber)) Then dictTBCastSpells.add CStr(nNumber), True
+                    End If
                 End If
                 
             Case 1: 'item
@@ -4550,6 +5025,7 @@ If Not InStr(x, sTest, sLook) = 0 Then
         Select Case sChar
             Case "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q", _
                 "r", "s", "t", "u", "v", "w", "x", "y", "z":
+                x = x + 1
                 GoTo checknext:
             Case Else:
         End Select
@@ -4622,6 +5098,102 @@ If bStopExport = True Then Exit Sub
 DoEvents
 Call ScanGreets
 
+'room commands that give items (issue #21) - must stay the last scan, see ScanRoomCommands
+If bStopExport = True Then Exit Sub
+DoEvents
+If bRoomCommandItems Then Call ScanRoomCommands
+
+'not a scan: it needs every reference the scans above recorded
+If bStopExport = True Then Exit Sub
+DoEvents
+Call AddReferencedInvisItems
+
+End Sub
+
+'Hidden (invisible) room items are added to the room's "Placed" list only when a textblock
+'(roomitem, checkitem, takeitem, ...) or a room exit (key, item, ticket, door) references them
+'and players cannot pick them up; the others are left out (players hide what they can carry, and
+'live dats keep those). ExportRooms has already written the rooms, so this edits their rows.
+'The added items are marked in game like the other placed items.
+Private Sub AddReferencedInvisItems()
+Dim nStatus As Integer, nYesNo As Integer, x As Integer
+Dim sPlaced As String, bFound As Boolean, bChanged As Boolean
+Dim dictNotGettable As Dictionary, vKey As Variant
+
+On Error GoTo error:
+
+If dictRefItems Is Nothing Then Exit Sub
+If dictRefItems.Count = 0 Then Exit Sub
+If chkLegit(0).Value = 0 And chkExcludeRooms.Value = 1 And chkNoRooms.Value = 1 Then Exit Sub 'ExportRooms exported none
+If tabRooms.RecordCount = 0 Then Exit Sub
+
+lblPanel(1).Caption = "Adding referenced hidden items"
+DoEvents
+
+'referenced items that exist and are not gettable
+Set dictNotGettable = New Dictionary
+For Each vKey In dictRefItems.Keys
+    If GetItem(CLng(vKey)) = 0 Then
+        If Itemrec.Gettable = 0 Then dictNotGettable.add vKey, True
+    End If
+Next vKey
+If dictNotGettable.Count = 0 Then Exit Sub
+
+tabRooms.Index = "idxRooms"
+nStatus = BTRCALL(BGETFIRST, RoomPosBlock, Roomdatabuf, Len(Roomdatabuf), ByVal RoomKeyBuffer, KEY_BUF_LEN, 0)
+Do While nStatus = 0 And bStopExport = False
+    RoomRowToStruct Roomdatabuf.buf
+
+    'excluded rooms were exported blank (or not at all)
+    If IsExcludedRoom(Roomrec.MapNumber, Roomrec.RoomNumber, False) Then GoTo Skip:
+
+    bFound = False
+    bChanged = False
+    For x = 0 To 14
+        If Roomrec.InvisItems(x) > 0 Then
+            If dictNotGettable.Exists(CStr(Roomrec.InvisItems(x))) Then
+                If Not bFound Then
+                    'buffer rooms are not in the table
+                    tabRooms.Seek "=", Roomrec.MapNumber, Roomrec.RoomNumber
+                    If tabRooms.NoMatch = True Then GoTo Skip:
+                    sPlaced = Replace(tabRooms.Fields("Placed") & "", Chr(0), "")
+                    If Len(sPlaced) > 0 And Not Right(sPlaced, 1) = "," Then sPlaced = sPlaced & ","
+                    bFound = True
+                End If
+
+                'skip items already listed (placed as well as hidden, or hidden twice)
+                If InStr(1, "," & sPlaced, "," & Roomrec.InvisItems(x) & ",") = 0 Then
+                    sPlaced = sPlaced & Roomrec.InvisItems(x) & ","
+                    bChanged = True
+                    Call MarkItemInGame(Roomrec.InvisItems(x), "Room " & Roomrec.MapNumber & "/" & Roomrec.RoomNumber)
+                End If
+            End If
+        End If
+    Next x
+
+    If bChanged Then
+        tabRooms.Edit
+        tabRooms.Fields("Placed") = sPlaced & Chr(0)
+        tabRooms.Update
+    End If
+
+Skip:
+    nStatus = BTRCALL(BGETNEXT, RoomPosBlock, Roomdatabuf, Len(Roomdatabuf), ByVal RoomKeyBuffer, KEY_BUF_LEN, 0)
+    If Not bUseCPU Then DoEvents
+Loop
+
+Exit Sub
+error:
+lblPanel(1).Caption = Roomrec.MapNumber & "/" & Roomrec.RoomNumber
+DoEvents
+Call HandleError("AddReferencedInvisItems")
+nYesNo = MsgBox("Stop Export?", vbYesNo + vbDefaultButton2 + vbQuestion)
+If nYesNo = vbYes Then
+    bStopExport = True
+Else
+    Resume Next
+End If
+
 End Sub
 Private Sub cmdCancel_Click()
 
@@ -4667,7 +5239,7 @@ Else
 End If
 
 If chkLegit(0).Value = 1 Then
-    tabInfo.Fields("UpdateURL") = "http://www.mudinfo.net/mmudexp.php"
+    tabInfo.Fields("UpdateURL") = "https://www.mudinfo.net/mmudexp.php"
     tabInfo.Fields("Custom") = "Default"
 Else
     tabInfo.Fields("UpdateURL") = txtUpdateURL.Text
@@ -4912,7 +5484,7 @@ End Function
 
 Private Sub ExportItems()
 Dim nStatus As Integer, recnum As Long
-Dim x As Long
+Dim x As Long, sUse As String, sHit As String, bOldLists As Boolean
 
 recnum = 1
 nStatus = BTRCALL(BGETFIRST, ItemPosBlock, Itemdatabuf, Len(Itemdatabuf), ByVal ItemKeyBuffer, KEY_BUF_LEN, 0)
@@ -4921,12 +5493,17 @@ If Not nStatus = 0 Then
     Exit Sub
 End If
 
+Call PrepareUseCodes
+bOldLists = ItemsHasOldSpellLists
+
 lblPanel(0).Caption = "w" & strDatCallLetters & "item2.dat"
 lblPanel(1).Caption = recnum
 
 Do While nStatus = 0 And bStopExport = False
     
     RowToStruct Itemdatabuf.buf, ItemFldMap, Itemrec, LenB(Itemrec)
+    'this item gets its own code below
+    If dictUseCodeLoser.Exists(CStr(Itemrec.Number)) Then dictUseCodeLoser.Remove CStr(Itemrec.Number)
     
     recnum = Itemrec.Number
     If nProgressCount >= nProgressInterval Then
@@ -4978,6 +5555,28 @@ Do While nStatus = 0 And bStopExport = False
     tabItems.Fields("In Game") = IIf(bAllInGame, True, False)
     tabItems.Fields("Obtained From") = Chr(0)
     tabItems.Fields("References") = Chr(0)
+    'swing verbs only mean something on a weapon (item type 1); other items carry leftover message numbers.
+    'not Itemrec.Weapon: that is the weapon class, and 0 = 1H Blunt
+    If Itemrec.Type = 1 Then
+        tabItems.Fields("HitVerbs") = MsgLineOrNull(Itemrec.HitMsg, 1)
+        tabItems.Fields("HitVerbsOther") = MsgLineOrNull(Itemrec.HitMsg, 2)
+        tabItems.Fields("MissVerbs") = MsgLineOrNull(Itemrec.MissMsg, 1)
+    Else
+        tabItems.Fields("HitVerbs") = Chr(0)
+        tabItems.Fields("HitVerbsOther") = Chr(0)
+        tabItems.Fields("MissVerbs") = Chr(0)
+    End If
+    'only items with a spell cast on use (decoded from the ability slots) get a command code
+    Call ItemSpellLists(sUse, sHit)
+    If sUse = "" Then
+        tabItems.Fields("UseCode") = Chr(0)
+    Else
+        tabItems.Fields("UseCode") = ItemUseCode(Itemrec.Number, ClipNull(Itemrec.Name))
+    End If
+    If bOldLists Then
+        tabItems.Fields("UseSpells") = Chr(0)
+        tabItems.Fields("HitSpells") = Chr(0)
+    End If
     
     For x = 0 To 9
         tabItems.Fields("ClassRest-" & x) = Itemrec.Class(x)
@@ -5004,8 +5603,295 @@ Do While nStatus = 0 And bStopExport = False
     
 Loop
 
+If bStopExport = False Then Call RecodeRetainedUseCodes
+
+Set dictUseCodeOwner = Nothing
+Set dictUseCodeKept = Nothing
+Set dictUseCodeLoser = Nothing
 
 End Sub
+
+'Rows of an updated export that are no longer in the item dat keep their old values, the UseCode included. Where
+'such a row shares its code with a lower-numbered row (an export made when items of one name shared it), it gets a
+'new code, so no two rows hold one code. Runs after every item in the dat has its code.
+Private Sub RecodeRetainedUseCodes()
+Dim vKey As Variant
+On Error GoTo error:
+
+If dictUseCodeLoser.Count = 0 Then Exit Sub
+tabItems.Index = "pkItems"
+For Each vKey In dictUseCodeLoser.Keys
+    tabItems.Seek "=", CLng(vKey)
+    If Not tabItems.NoMatch Then
+        tabItems.Edit
+        tabItems.Fields("UseCode") = ItemUseCode(CLng(vKey), dictUseCodeLoser.Item(vKey))
+        tabItems.Update
+    End If
+Next vKey
+
+Exit Sub
+error:
+Call HandleError("RecodeRetainedUseCodes")
+End Sub
+
+'True when the Items table still has the UseSpells / HitSpells columns, which an export made by a test build of
+'1.8.4 holds; updating such an export blanks them.
+Private Function ItemsHasOldSpellLists() As Boolean
+Dim fld As DAO.field
+On Error GoTo notfound:
+
+ItemsHasOldSpellLists = False
+Set fld = tabItems.Fields("UseSpells")
+Set fld = tabItems.Fields("HitSpells")
+Set fld = Nothing
+ItemsHasOldSpellLists = True
+Exit Function
+
+notfound:
+If Not Err.Number = 3265 Then Call HandleError("ItemsHasOldSpellLists")
+Set fld = Nothing
+ItemsHasOldSpellLists = False
+End Function
+
+'UseCode bookkeeping for ExportItems. Updating an export keeps the code each item already holds while its name is
+'unchanged: the codes are reserved (by item number) before any new code is made, so a new item cannot take one.
+Private Sub PrepareUseCodes()
+Dim sCode As String, sLName As String, sNum As String
+On Error GoTo error:
+
+Set dictUseCodeOwner = New Dictionary
+dictUseCodeOwner.CompareMode = vbBinaryCompare
+Set dictUseCodeKept = New Dictionary
+dictUseCodeKept.CompareMode = vbBinaryCompare
+Set dictUseCodeLoser = New Dictionary
+dictUseCodeLoser.CompareMode = vbBinaryCompare
+
+If bUpdateExistingADB = False Then Exit Sub
+If tabItems.RecordCount = 0 Then Exit Sub
+
+'number order, so of two items holding the same code (an export made when items of one name shared it) the
+'lower-numbered one keeps it
+tabItems.Index = "pkItems"
+tabItems.MoveFirst
+Do While Not tabItems.EOF
+    sCode = LCase(Trim(Replace(tabItems.Fields("UseCode") & "", Chr(0), "")))
+    If Len(sCode) >= 2 And Len(sCode) <= 5 And Left(sCode, 1) = "#" Then
+        sNum = CStr(tabItems.Fields("Number"))
+        sLName = LCase(Trim(Replace(tabItems.Fields("Name") & "", Chr(0), "")))
+        If Not dictUseCodeOwner.Exists(sCode) Then
+            dictUseCodeOwner.add sCode, sNum
+            dictUseCodeKept.add sNum & vbTab & sLName, sCode
+        ElseIf Not dictUseCodeLoser.Exists(sNum) Then
+            dictUseCodeLoser.add sNum, Trim(Replace(tabItems.Fields("Name") & "", Chr(0), ""))
+        End If
+    End If
+    tabItems.MoveNext
+Loop
+
+Exit Sub
+error:
+Call HandleError("PrepareUseCodes")
+End Sub
+
+'The UseCode of item nNumber, which has a use spell: "#" + up to 4 letters made from its name, one code per item.
+'Items come in number order, so of two items with the same name the lower-numbered one gets the natural code.
+Private Function ItemUseCode(ByVal nNumber As Long, ByVal sName As String) As String
+Dim sNum As String, sLName As String, sCode As String
+On Error GoTo error:
+
+sNum = CStr(nNumber)
+sLName = LCase(Trim(sName))
+If dictUseCodeKept.Exists(sNum & vbTab & sLName) Then
+    ItemUseCode = dictUseCodeKept.Item(sNum & vbTab & sLName)
+    Exit Function
+End If
+
+sCode = "#" & NewUseCode(sName, sNum)
+If Not dictUseCodeOwner.Exists(sCode) Then dictUseCodeOwner.add sCode, sNum
+ItemUseCode = sCode
+
+Exit Function
+error:
+Call HandleError("ItemUseCode")
+ItemUseCode = Chr(0)
+End Function
+
+'A free code (without the "#") for item sNum named sName. First choice: one word = its first 4 letters; several
+'words = the initials, with the last initial replaced by the whole last word when there are fewer than 4, cut to 4.
+'Taken by another item: the first 2, then 3 letters of the first word + the other initials + the last word, cut
+'to 4; then any 4 letters of the name in order starting with its first letter; digits only when all are taken.
+Private Function NewUseCode(ByVal sName As String, ByVal sNum As String) As String
+Dim sWords() As String, nWords As Long, sIni As String, sMid As String, sFirst As String, sCode As String
+Dim sAll As String, nLen As Long, i As Long, j As Long, k As Long, n As Long, x As Long
+On Error GoTo error:
+
+nWords = UseCodeWords(sName, sWords)
+If nWords = 0 Then
+    sFirst = "item"
+ElseIf nWords = 1 Then
+    sFirst = Left(sWords(0), 4)
+Else
+    For x = 0 To nWords - 1
+        sIni = sIni & Left(sWords(x), 1)
+    Next x
+    If Len(sIni) >= 4 Then
+        sFirst = Left(sIni, 4)
+    Else
+        sFirst = Left(Left(sIni, Len(sIni) - 1) & sWords(nWords - 1), 4)
+    End If
+End If
+If UseCodeFree(sFirst, sNum) Then
+    NewUseCode = sFirst
+    Exit Function
+End If
+
+If nWords > 1 Then
+    sMid = Mid(sIni, 2, Len(sIni) - 2)
+    For k = 2 To 3
+        sCode = Left(Left(sWords(0), k) & sMid & sWords(nWords - 1), 4)
+        If UseCodeFree(sCode, sNum) Then
+            NewUseCode = sCode
+            Exit Function
+        End If
+    Next k
+End If
+
+For x = 0 To nWords - 1
+    sAll = sAll & sWords(x)
+Next x
+nLen = Len(sAll)
+For i = 2 To nLen
+    For j = i + 1 To nLen
+        For k = j + 1 To nLen
+            sCode = Left(sAll, 1) & Mid(sAll, i, 1) & Mid(sAll, j, 1) & Mid(sAll, k, 1)
+            If UseCodeFree(sCode, sNum) Then
+                NewUseCode = sCode
+                Exit Function
+            End If
+        Next k
+    Next j
+Next i
+
+n = 2
+Do
+    sCode = Left(sFirst, 4 - Len(CStr(n))) & CStr(n)
+    If UseCodeFree(sCode, sNum) Then Exit Do
+    n = n + 1
+Loop Until n > 9999
+NewUseCode = sCode
+
+Exit Function
+error:
+Call HandleError("NewUseCode")
+NewUseCode = "item"
+End Function
+
+'Lower-case words of an item name for its UseCode: a possessive "'s" dropped, other apostrophes removed, letters
+'only, and "a", "an", "the", "of" left out unless nothing else is left. Returns the count.
+Private Function UseCodeWords(ByVal sName As String, sWords() As String) As Long
+Dim s As String, sClean As String, sCh As String, sParts() As String, nLen As Long, x As Long, n As Long
+Dim bStopOnly As Boolean
+On Error GoTo error:
+
+s = LCase(sName)
+nLen = Len(s)
+x = 1
+Do While x <= nLen
+    sCh = Mid(s, x, 1)
+    If sCh = "'" Then
+        If Mid(s, x + 1, 1) = "s" And Not (Mid(s, x + 2, 1) Like "[a-z]") Then x = x + 1 'possessive: skip the "s" too
+    ElseIf sCh Like "[a-z]" Then
+        sClean = sClean & sCh
+    Else
+        sClean = sClean & " "
+    End If
+    x = x + 1
+Loop
+
+sParts = Split(Trim(sClean), " ")
+bStopOnly = True
+For x = 0 To UBound(sParts)
+    Select Case sParts(x)
+        Case "", "a", "an", "the", "of":
+        Case Else: bStopOnly = False
+    End Select
+Next x
+
+ReDim sWords(0)
+n = 0
+For x = 0 To UBound(sParts)
+    If Not sParts(x) = "" Then
+        Select Case sParts(x)
+            Case "a", "an", "the", "of": If bStopOnly = False Then GoTo nextpart:
+        End Select
+        ReDim Preserve sWords(n)
+        sWords(n) = sParts(x)
+        n = n + 1
+    End If
+nextpart:
+Next x
+
+UseCodeWords = n
+
+Exit Function
+error:
+Call HandleError("UseCodeWords")
+UseCodeWords = 0
+End Function
+
+'True when sCode (without the "#") is unused, or already belongs to item sNum
+Private Function UseCodeFree(ByVal sCode As String, ByVal sNum As String) As Boolean
+On Error GoTo error:
+
+UseCodeFree = True
+If dictUseCodeOwner.Exists("#" & sCode) Then
+    If Not dictUseCodeOwner.Item("#" & sCode) = sNum Then UseCodeFree = False
+End If
+
+Exit Function
+error:
+Call HandleError("UseCodeFree")
+UseCodeFree = False
+End Function
+
+'A weapon's verb line ("|"-separated alternatives) for HitVerbs / HitVerbsOther / MissVerbs. A phrase ends where the
+'target begins, so an alternative that names it ("shoot an arrow at %s but miss") is cut before the placeholder.
+Private Function MsgLineOrNull(ByVal nMsg As Long, ByVal nLine As Integer) As String
+On Error GoTo error:
+Dim sTemp As String, sParts() As String, sOut As String, sAlt As String, x As Long, nPos As Long, nPosD As Long
+
+MsgLineOrNull = Chr(0)
+If nMsg <= 1 Then Exit Function
+
+sTemp = GetMessages(nMsg, nLine)
+If sTemp = "none" Or sTemp = "MSG NOT IN DATABASE!" Then Exit Function
+sTemp = RTrim(StripControl(sTemp))
+If InStr(1, sTemp, "%", vbBinaryCompare) > 0 Then
+    sParts = Split(sTemp, "|")
+    sOut = ""
+    For x = 0 To UBound(sParts)
+        sAlt = sParts(x)
+        nPos = InStr(1, sAlt, "%s", vbBinaryCompare)
+        nPosD = InStr(1, sAlt, "%d", vbBinaryCompare)
+        If nPosD > 0 And (nPos = 0 Or nPosD < nPos) Then nPos = nPosD
+        If nPos > 0 Then sAlt = Left(sAlt, nPos - 1)
+        sAlt = Trim(sAlt)
+        If Not sAlt = "" Then
+            If Not sOut = "" Then sOut = sOut & "|"
+            sOut = sOut & sAlt
+        End If
+    Next x
+    sTemp = sOut
+End If
+If sTemp = "" Then Exit Function
+
+MsgLineOrNull = Left(sTemp, 74)
+
+Exit Function
+error:
+Call HandleError("MsgLineOrNull")
+MsgLineOrNull = Chr(0)
+End Function
 Private Sub ExportSpells()
 Dim nStatus As Integer, recnum As Long, x As Integer
 
@@ -5091,7 +5977,15 @@ Loop
 End Sub
 
 Private Sub ExportClasses()
-Dim nStatus As Integer, recnum As Long, x As Integer
+Dim nStatus As Integer, recnum As Long, x As Integer, sTitles As String
+
+'titles are rewritten with the classes (one row per class)
+cleartitles:
+If tabTitles.RecordCount <> 0 Then
+    tabTitles.MoveFirst
+    tabTitles.Delete
+    GoTo cleartitles:
+End If
 
 recnum = 1
 nStatus = BTRCALL(BGETFIRST, ClassPosBlock, Classdatabuf, Len(Classdatabuf), ByVal ClassKeyBuffer, KEY_BUF_LEN, 0)
@@ -5150,6 +6044,12 @@ Do While nStatus = 0 And bStopExport = False
 
     tabClasses.Update
     
+    sTitles = ClassTitleRuns(Classrec.TitleText)
+    tabTitles.AddNew
+    tabTitles.Fields("Class") = Classrec.Number
+    tabTitles.Fields("Titles") = IIf(sTitles = "", Chr(0), sTitles)
+    tabTitles.Update
+    
     nStatus = BTRCALL(BGETNEXT, ClassPosBlock, Classdatabuf, Len(Classdatabuf), ByVal ClassKeyBuffer, KEY_BUF_LEN, 0)
 
     If Not bUseCPU Then DoEvents
@@ -5157,6 +6057,51 @@ Loop
 
 
 End Sub
+
+'A class's title textblock as level runs for the Titles table: "1-1:Apprentice,2-4:Warrior Novice,...,70-109:Dragonslayer".
+'Line N of the textblock is the title at level N. "Male|Female" is kept as the game writes it; colour codes and
+'the spaces around each title are removed. Empty when the class has no title textblock.
+Private Function ClassTitleRuns(ByVal nTBNumber As Long) As String
+Dim sLines() As String, sTitle As String, sRunTitle As String, sOut As String
+Dim nLine As Long, nLast As Long, nRunStart As Long, nBar As Long
+On Error GoTo error:
+
+ClassTitleRuns = ""
+If nTBNumber <= 0 Then Exit Function
+
+sLines = Split(GetWholeTextblock(nTBNumber), vbLf)
+nLast = UBound(sLines)
+If nLast < 0 Then Exit Function
+'every line ends with a line feed, so the piece after the last one is not a level
+If sLines(nLast) = "" Then nLast = nLast - 1
+
+For nLine = 0 To nLast
+    sTitle = StripControl(sLines(nLine))
+    nBar = InStr(1, sTitle, "|")
+    If nBar > 0 Then
+        sTitle = Trim$(Left$(sTitle, nBar - 1)) & "|" & Trim$(Mid$(sTitle, nBar + 1))
+    Else
+        sTitle = Trim$(sTitle)
+    End If
+
+    If nLine = 0 Then
+        nRunStart = 1
+        sRunTitle = sTitle
+    ElseIf Not sTitle = sRunTitle Then
+        sOut = sOut & IIf(sOut = "", "", ",") & nRunStart & "-" & nLine & ":" & sRunTitle
+        nRunStart = nLine + 1
+        sRunTitle = sTitle
+    End If
+Next nLine
+If nLast >= 0 Then sOut = sOut & IIf(sOut = "", "", ",") & nRunStart & "-" & (nLast + 1) & ":" & sRunTitle
+
+ClassTitleRuns = sOut
+
+Exit Function
+error:
+Call HandleError("ClassTitleRuns-#" & nTBNumber)
+ClassTitleRuns = ""
+End Function
 Private Sub ExportRaces()
 Dim nStatus As Integer, recnum As Long, x As Integer
 
@@ -5231,6 +6176,43 @@ Loop
 
 
 End Sub
+
+'The loaded ability list (ability.mdb) as Number/Name rows, so clients can name the Abil-# columns.
+'Left as it is when ability.mdb could not be opened.
+Private Sub ExportAbilities()
+On Error GoTo error:
+Dim sName As String
+
+If bAbilityDBOpen = False Then Exit Sub
+
+clearabilities:
+If tabAbilities.RecordCount <> 0 Then
+    tabAbilities.MoveFirst
+    tabAbilities.Delete
+    GoTo clearabilities:
+End If
+
+lblPanel(0).Caption = "ability.mdb"
+
+rsAbilities.Index = "PrimaryKey"
+If rsAbilities.RecordCount > 0 Then rsAbilities.MoveFirst
+Do Until rsAbilities.EOF Or bStopExport
+    lblPanel(1).Caption = rsAbilities.Fields("Number")
+    sName = rsAbilities.Fields("Name") & ""
+
+    tabAbilities.AddNew
+    tabAbilities.Fields("Number") = rsAbilities.Fields("Number")
+    tabAbilities.Fields("Name") = IIf(sName = "", Chr(0), sName)
+    tabAbilities.Update
+
+    rsAbilities.MoveNext
+Loop
+
+Exit Sub
+error:
+Call HandleError("ExportAbilities")
+End Sub
+
 Private Sub ExportShops()
 Dim nStatus As Integer, recnum As Long, x As Long
 
@@ -5446,6 +6428,7 @@ Dim sMonsters As String, nAction As Integer, nNumActions As Long 'sActionNum As 
 Dim nTempMap As Long, nTempRoom As Long, sActions() As String, sNewActions() As String
 Dim x As Integer, y As Integer, z As Integer
 Dim x2 As Integer, y2 As Integer ', z2 As Integer
+Dim sActionsDone As String, sActionKey As String
 
 If chkLegit(0).Value = 0 And chkExcludeRooms.Value = 1 And chkNoRooms.Value = 1 Then Exit Sub
 
@@ -5709,6 +6692,11 @@ Do While nStatus = 0 And bStopExport = False
                             
                             nAction = nNumActions - nAction + 1
                             
+                            'an action number above the exit's #actions comes out < 1: list it as a plain action
+                            If nAction < 1 Then nNumActions = -1
+                        End If
+
+                        If nNumActions > 0 And nNumActions < 10 Then
                             sTemp = "Action#" & nAction & " " & sTemp
                             
                             sActions(x, nAction, 1) = Roomrec.RoomExit(x)
@@ -5768,27 +6756,29 @@ Do While nStatus = 0 And bStopExport = False
 nextexit:
     Next x
     
+    'write the numbered actions into the "open" exits, each target exit's actions once and in action order.
+    'grouped by target room and target exit (para2 mod 10): a room can work more than one exit of the same room
+    sActionsDone = "|"
     For x = 0 To 9
-        For y = 0 To 9
-            nTempRoom = Val(sActions(x, y, 1))
-            If nTempRoom > 0 Then
-                z = 1 'action number
-nextaction:
-                If z = 10 Then GoTo doneaction:
-                For x2 = 0 To 9
-                    If sActions(x2, z, 1) = CStr(nTempRoom) Then
-                        For y2 = 0 To 9
-                            If sNewActions(y2) = "open" Then
-                                sNewActions(y2) = sActions(x2, z, 2)
-                                GoTo foundaction:
+        For y = 1 To 9
+            If Val(sActions(x, y, 1)) > 0 Then
+                sActionKey = sActions(x, y, 1) & "/" & (Roomrec.Para2(x) Mod 10)
+                If InStr(1, sActionsDone, "|" & sActionKey & "|") = 0 Then
+                    sActionsDone = sActionsDone & sActionKey & "|"
+                    For z = 1 To 9 'action number
+                        For x2 = 0 To 9
+                            If sActions(x2, z, 1) = sActions(x, y, 1) _
+                                And (Roomrec.Para2(x2) Mod 10) = (Roomrec.Para2(x) Mod 10) Then
+                                For y2 = 0 To 9
+                                    If sNewActions(y2) = "open" Then
+                                        sNewActions(y2) = sActions(x2, z, 2)
+                                        Exit For
+                                    End If
+                                Next y2
                             End If
-                        Next y2
-                    End If
-                Next x2
-foundaction:
-                z = z + 1
-                GoTo nextaction:
-doneaction:
+                        Next x2
+                    Next z
+                End If
             End If
         Next y
     Next x
@@ -5858,6 +6848,100 @@ bStopExport = True
 Erase sActions
 Erase sNewActions
 End Sub
+
+'tables and columns added since the previous release (an export without them cannot be updated)
+Private Function HasCurrentSchema() As Boolean
+On Error GoTo notfound:
+Dim tdf As DAO.TableDef, fld As DAO.field
+
+HasCurrentSchema = False
+
+Set tdf = DB.TableDefs("Titles")
+Set tdf = DB.TableDefs("Abilities")
+Set tdf = DB.TableDefs("Messages")
+Set fld = tdf.Fields("Spell")
+Set tdf = DB.TableDefs("Items")
+Set fld = tdf.Fields("HitVerbs")
+Set fld = tdf.Fields("UseCode")
+
+Set fld = Nothing
+Set tdf = Nothing
+HasCurrentSchema = True
+Exit Function
+
+notfound:
+If Not Err.Number = 3265 Then Call HandleError("HasCurrentSchema")
+Set fld = Nothing
+Set tdf = Nothing
+HasCurrentSchema = False
+End Function
+
+'Spell numbers (as strings) marked Learnable in the export's Spells table, for the Messages pass.
+'Empty when nothing is marked (an "Export Only" run that re-exported spells without cross-referencing).
+Private Function LearnableSpells() As Scripting.Dictionary
+Dim dict As Scripting.Dictionary
+On Error GoTo error:
+
+Set dict = New Scripting.Dictionary
+dict.CompareMode = vbBinaryCompare
+
+If tabSpells.RecordCount > 0 Then
+    tabSpells.MoveFirst
+    Do While Not tabSpells.EOF
+        If Val(tabSpells.Fields("Learnable") & "") = 1 Then
+            If Not dict.Exists(CStr(tabSpells.Fields("Number"))) Then dict.add CStr(tabSpells.Fields("Number")), True
+        End If
+        tabSpells.MoveNext
+    Loop
+End If
+
+Set LearnableSpells = dict
+Set dict = Nothing
+Exit Function
+
+error:
+Call HandleError("LearnableSpells")
+Set LearnableSpells = New Scripting.Dictionary
+Set dict = Nothing
+End Function
+
+'Spell numbers (as strings) whose "Casted By" in the export's Spells table names a textblock, for the Messages
+'pass (a textblock "cast" makes the player the caster). Empty without cross-reference data.
+'"Casted By" is cut at 250 characters, so a spell many monsters also cast can lose its textblock entry; the
+'textblock casts seen by this run's cross-referencing (dictTBCastSpells) are added as well.
+Private Function TextblockCastSpells() As Scripting.Dictionary
+Dim dict As Scripting.Dictionary, sBy As String, vKey As Variant
+On Error GoTo error:
+
+Set dict = New Scripting.Dictionary
+dict.CompareMode = vbBinaryCompare
+
+If Not dictTBCastSpells Is Nothing Then
+    For Each vKey In dictTBCastSpells.Keys
+        If Not dict.Exists(CStr(vKey)) Then dict.add CStr(vKey), True
+    Next vKey
+End If
+
+If tabSpells.RecordCount > 0 Then
+    tabSpells.MoveFirst
+    Do While Not tabSpells.EOF
+        sBy = tabSpells.Fields("Casted By") & ""
+        If InStr(1, sBy, "Textblock #", vbTextCompare) > 0 Then
+            If Not dict.Exists(CStr(tabSpells.Fields("Number"))) Then dict.add CStr(tabSpells.Fields("Number")), True
+        End If
+        tabSpells.MoveNext
+    Loop
+End If
+
+Set TextblockCastSpells = dict
+Set dict = Nothing
+Exit Function
+
+error:
+Call HandleError("TextblockCastSpells")
+Set TextblockCastSpells = New Scripting.Dictionary
+Set dict = Nothing
+End Function
 
 Private Function CheckVersion() As Boolean
 On Error GoTo error:
@@ -5971,7 +7055,8 @@ Dim catNewDB As ADOX.Catalog
 Dim tabNewMonsters As ADOX.Table, tabNewSpells As ADOX.Table, tabNewShops As ADOX.Table
 Dim tabNewClasses As ADOX.Table, tabNewRaces As ADOX.Table, tabNewItems As ADOX.Table
 Dim tabNewInfo As ADOX.Table, tabNewRooms As ADOX.Table, tabNewTBInfo As ADOX.Table
-Dim tabNewLairs As ADOX.Table
+Dim tabNewLairs As ADOX.Table, tabNewMessages As ADOX.Table, tabNewTitles As ADOX.Table
+Dim tabNewAbilities As ADOX.Table
 
 Dim pkClasses As New ADOX.Key
 Dim pkRaces As New ADOX.Key
@@ -5982,6 +7067,9 @@ Dim pkSpells As New ADOX.Key
 Dim idxRooms As New ADOX.Index
 Dim pkTBInfo As New ADOX.Key
 Dim pkLairs As New ADOX.Key
+Dim pkMessages As New ADOX.Key
+Dim pkTitles As New ADOX.Key
+Dim pkAbilities As New ADOX.Key
 Dim x As Integer
 
 CreateTables = False
@@ -5997,6 +7085,9 @@ Set tabNewRooms = New ADOX.Table
 Set tabNewTBInfo = New ADOX.Table
 Set tabNewInfo = New ADOX.Table
 Set tabNewLairs = New ADOX.Table
+Set tabNewMessages = New ADOX.Table
+Set tabNewTitles = New ADOX.Table
+Set tabNewAbilities = New ADOX.Table
 
 'open the database
 catNewDB.ActiveConnection = "Provider=Microsoft.Jet.OLEDB.4.0;" & "Data Source=" & sDataSource
@@ -6272,6 +7363,10 @@ With tabNewItems
     .Columns.Append "In Game", adInteger
     .Columns.Append "Obtained From", adLongVarWChar, 2000 ', adVarWChar
     .Columns.Append "References", adLongVarWChar, 2000
+    .Columns.Append "HitVerbs", adVarWChar, 74
+    .Columns.Append "HitVerbsOther", adVarWChar, 74
+    .Columns.Append "MissVerbs", adVarWChar, 74
+    .Columns.Append "UseCode", adVarWChar, 5
     
 End With
 catNewDB.Tables.Append tabNewItems
@@ -6326,6 +7421,35 @@ With tabNewTBInfo
 End With
 'tabNewTBInfo("Action").Attributes = adColNullable
 catNewDB.Tables.Append tabNewTBInfo
+
+DoEvents
+With tabNewMessages
+    .Name = "Messages"
+    .Columns.Append "ID", adInteger
+    .Columns.Append "Name", adVarWChar, 100
+    .Columns.Append "Kind", adVarWChar, 12
+    .Columns.Append "Msg", adVarWChar, 100
+    .Columns.Append "EndMsg", adVarWChar, 100
+    .Columns.Append "Effects", adVarWChar, 255
+    .Columns.Append "Spell", adInteger
+End With
+catNewDB.Tables.Append tabNewMessages
+
+DoEvents
+With tabNewTitles
+    .Name = "Titles"
+    .Columns.Append "Class", adInteger
+    .Columns.Append "Titles", adLongVarWChar, 2000
+End With
+catNewDB.Tables.Append tabNewTitles
+
+DoEvents
+With tabNewAbilities
+    .Name = "Abilities"
+    .Columns.Append "Number", adInteger
+    .Columns.Append "Name", adVarWChar, 50
+End With
+catNewDB.Tables.Append tabNewAbilities
 
 '-------
 'index's
@@ -6412,6 +7536,36 @@ With pkLairs
 End With
 
 DoEvents
+With pkMessages
+    .Name = "pkMessages"
+    .Type = adKeyPrimary
+    .RelatedTable = "Messages"
+    .Columns.Append "ID"
+    .Columns("ID").RelatedColumn = "ID"
+    .UpdateRule = adRINone
+End With
+
+DoEvents
+With pkTitles
+    .Name = "pkTitles"
+    .Type = adKeyPrimary
+    .RelatedTable = "Titles"
+    .Columns.Append "Class"
+    .Columns("Class").RelatedColumn = "Class"
+    .UpdateRule = adRINone
+End With
+
+DoEvents
+With pkAbilities
+    .Name = "pkAbilities"
+    .Type = adKeyPrimary
+    .RelatedTable = "Abilities"
+    .Columns.Append "Number"
+    .Columns("Number").RelatedColumn = "Number"
+    .UpdateRule = adRINone
+End With
+
+DoEvents
 With idxRooms
     .Name = "idxRooms"
     .Columns.Append "Map Number"
@@ -6426,6 +7580,9 @@ tabNewMonsters.Keys.Append pkMonsters
 tabNewSpells.Keys.Append pkSpells
 tabNewShops.Keys.Append pkShops
 tabNewTBInfo.Keys.Append pkTBInfo
+tabNewMessages.Keys.Append pkMessages
+tabNewTitles.Keys.Append pkTitles
+tabNewAbilities.Keys.Append pkAbilities
 tabNewRooms.Indexes.Append idxRooms
 tabNewLairs.Keys.Append pkLairs
 
@@ -6444,6 +7601,9 @@ Set pkItems = Nothing
 Set idxRooms = Nothing
 Set pkTBInfo = Nothing
 Set pkLairs = Nothing
+Set pkMessages = Nothing
+Set pkTitles = Nothing
+Set pkAbilities = Nothing
 
 Set tabNewTBInfo = Nothing
 Set tabNewInfo = Nothing
@@ -6455,6 +7615,9 @@ Set tabNewItems = Nothing
 Set tabNewMonsters = Nothing
 Set tabNewRooms = Nothing
 Set tabNewLairs = Nothing
+Set tabNewMessages = Nothing
+Set tabNewTitles = Nothing
+Set tabNewAbilities = Nothing
 
 Set catNewDB = Nothing
 
@@ -6473,6 +7636,9 @@ Set pkItems = Nothing
 Set idxRooms = Nothing
 Set pkTBInfo = Nothing
 Set pkLairs = Nothing
+Set pkMessages = Nothing
+Set pkTitles = Nothing
+Set pkAbilities = Nothing
 
 Set tabNewTBInfo = Nothing
 Set tabNewClasses = Nothing
@@ -6484,6 +7650,9 @@ Set tabNewMonsters = Nothing
 Set tabNewInfo = Nothing
 Set tabNewRooms = Nothing
 Set tabNewLairs = Nothing
+Set tabNewMessages = Nothing
+Set tabNewTitles = Nothing
+Set tabNewAbilities = Nothing
 
 Set catNewDB = Nothing
 End Function
@@ -6529,6 +7698,9 @@ Set tabInfo = Nothing
 Set tabRooms = Nothing
 Set tabTBInfo = Nothing
 Set tabLairs = Nothing
+Set tabMessages = Nothing
+Set tabTitles = Nothing
+Set tabAbilities = Nothing
 
 Set DB = Nothing
 
@@ -6629,6 +7801,11 @@ Set tabInfo = DB.OpenRecordset("Info")
 Set tabRooms = DB.OpenRecordset("Rooms")
 Set tabTBInfo = DB.OpenRecordset("TBInfo")
 Set tabLairs = DB.OpenRecordset("Lairs")
+If HasCurrentSchema Then
+    Set tabMessages = DB.OpenRecordset("Messages")
+    Set tabTitles = DB.OpenRecordset("Titles")
+    Set tabAbilities = DB.OpenRecordset("Abilities")
+End If
 
 Exit Sub
 error:
@@ -6650,6 +7827,9 @@ tabShops.Close
 tabRooms.Close
 tabTBInfo.Close
 tabLairs.Close
+tabMessages.Close
+tabTitles.Close
+tabAbilities.Close
 
 DB.Close
 

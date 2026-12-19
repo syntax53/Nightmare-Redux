@@ -1,5 +1,6 @@
 -= rooms =-
 marks placed items as in game
+(after all passes) adds hidden items that a textblock or room exit references and that are not gettable to the room's Placed list and marks them as in game
 marks assigned shops as in game
 marks "PermNPC" monsters as in game
 marks textblocks as in-game that are commands from room
@@ -58,3 +59,220 @@ castsp = 43
 endcast = 151
 
 learnsp - 42
+
+
+-= Messages (added NMR 1.8.4) =-
+Full client handoff (how each row is built and how to match and use the rows): docs/MME_MESSAGES_HANDOFF.md.
+MegaMud: see docs/MEGAMUD_MME_MESSAGES_HANDOFF.md for mapping these rows onto its message records and flags.
+One row per game line a client may need to recognise. Not a dump of the realm's message file:
+message numbers, caster-only lines of monster spells, room lines and room sounds are not exported, and lines that
+follow the standard formats listed further down are left out because clients already parse
+those, except the cast line of a spell players or items cast, which is exported unless it is a "You
+cast/invoke/sing" line without an amount that names the spell itself (read that one by the spell name).
+
+Columns: ID (row id), Name, Kind, Msg, EndMsg, Effects, Spell (Long: the number of the spell the row
+belongs to, 0 when none; see Name). Bracket column names in SQL ([Name],
+[Msg]): Name is a Jet reserved word, as in the other MME tables. Empty string columns are written
+as a single Chr(0) character (same as the other MME tables).
+
+Kind (who the line is about, from the player's seat):
+  Cast   confirmation that MY spell or item worked, with the amount when there is one: "You fire a
+         magic missile at {target} for {dmg} damage!", "A cool wind blows throughout the room!",
+         "You cast agony on {target} for {dmg} damage!". Every spell players or items cast has its
+         cast line here, standard form or not, except a "You cast <the spell's name> ..." line
+         without an amount. When that line is a standard form (or empty, or left out), the
+         start line is exported as well ("You lay hands on {target}."). Both are printed only once
+         the spell has landed. Name and Spell = the spell, also when an item casts it.
+  Self   something happened TO ME. With an EndMsg it is a tracked effect: Msg is printed when the
+         effect starts (and by STAT), EndMsg when it wears off. Without an EndMsg it is a one-off
+         line: incoming damage in a non-standard wording, a failed action (Effects contains Fail),
+         a monster hit with a non-standard verb phrase (Effects contains Monster), a trap
+         (Effects contains Trap, plus Disarm on a line only a failed disarm prints), my damage shield or my item's spikes hitting back
+         (DamageShield), or a spell a textblock, cast exit or spell trap casts on me ("You suffer
+         in the desert heat... you need water, soon!"; Effects = the spell's, plus Trap for spell
+         traps), or an incoming spell line whose status message lacks a status or a wear-off text
+         (when it has both, the status row already shows the effect starting and ending). Name =
+         the spell (and Spell its number) for effect and shield rows of friendly player or item
+         spells, the item for item damage-shield rows; the text for lines a client matches by text
+         alone.
+  Other  something happened to someone else that a client may track: a monster hitting another
+         player in a non-standard wording (Damage,Monster), or a monster's death text (Death,
+         Name = the monster). Chase lines (someone leaving through a command exit) and monster
+         entrances are not exported: they are not in the realm's data.
+
+Name: Cast rows carry the spell's name, and Spell its number, also when an item casts the spell: items
+get no rows of their own. An item's lines are the rows whose Spell is a spell it casts on use or on hit
+(decoded from its Abil-n columns, see Items below), plus the rows of the spells those chain to through EndCast (Spells ability 151, followed
+transitively). Self rows carry the spell's name and number only when the player can be the one affected
+by their own spell or item (self, friendly or party target types). Every spell players or items cast gets
+its own rows under its own number, even when several spells print the same line ("You feel lucky!" is
+exported once as bless and once as chant; items that cast bless name it in a CastsSp ability). Join on Spell,
+not on Name: spells can share a name. Item damage-shield rows (Spell 0) carry the item's name. A spell
+counts as
+player-castable when the export's cross-referencing marks it Learnable; an "Export Only" run
+without that data falls back to "has a magery type". A kai spell with a level counts as well (as in
+MME), unless the export has "Disable Kai Auto-Learning" checked. Every
+other row (status and damage lines of enemy-targeted or monster-only spells, monster hits, traps,
+death texts shared by differently named monsters) is realm-wide and is named after its own text, shortened: a leading
+"The {source} " or "{source} ", a trailing " for {dmg} damage!", " {dmg} damage!" or " {dmg} hit
+points!" and any "{target} " or "{target}'s " are dropped (so "The {source} claws you with its
+pincers for {dmg} damage!" is named "claws you with its pincers"; "{source}'s " and "The {source}'s "
+are dropped the same way). Name is never empty. Rows are unique by kind, Spell (Name for rows without a
+spell), Msg and EndMsg: a line printed by several sources of the same spell or name (or by several
+nameless sources) is exported once. A spell's or item's rows combine their Effects; a realm-wide row
+keeps only the Effects every source behind it has, plus the markers (Fail, Trap, Disarm, Monster, Death)
+of any of them, since the line does not say which source printed it. A realm-wide status row (Self, with an
+EndMsg) that exactly one named spell prints takes that spell's number and name, whatever its target type and
+whether or not players learn or cast it ("You are blinded by the sand!" is sand blind, spell 539); a status row
+that two or more spells print keeps Spell 0, a friendly player or item spell whose own row has the same lines
+counted among them. A Self line that is the "you" form of a Cast or Other line
+("{target}" read as "you", "{target}'s" as "your") is not exported separately: clients must accept
+"you"/"your" wherever {target} appears and treat the line as being about themselves when it does.
+Death texts are exported only for monsters that regenerate or are game-limited and award more
+than 100 experience (EXP times ExpMulti in the Monsters table). Colour codes embedded in a message are stripped.
+
+Tokens: {source} (the caster or attacking monster, as the game prints it, including any "The"),
+{target}, {dmg}, {attacker} (the one who hit a damage shield). Match them as wildcards; {dmg} is
+an integer. The spell name is written literally. For area, room and party spells the engine
+prints nothing where {target} would be, and the exported text already reflects that ("You cast
+greater healing rain on your party, healing {dmg} damage!"). "{?}" marks a placeholder NMR could
+not identify (the realm's data is inconsistent there).
+
+Placeholder order, should a client want to rebuild the engine's raw line: Cast = spell name,
+{target}, {dmg} (a start line: {target} for every placeholder); Self from a textblock, cast exit
+or spell trap = spell name, {target}, {dmg}; damage shield = {attacker}, {dmg}; Self from a cast = {source}, spell name, {dmg}; Self/EndMsg from a status
+message = none or spell name; monster hit on me = {source}, {dmg}; monster hit on another =
+{source}, {target}, {dmg} (the engine prints that damage through a string placeholder, so accept
+digits wherever {dmg} appears); trap = {dmg} if present. Everywhere else the amount is a number that
+only a %d prints: a %s in its place is written {?}. A line with no text of its own (placeholders and
+punctuation only) is not exported. Spells whose message style byte selects
+the short form use spell-less orders ({target}, {dmg} / {dmg}); exports made with "For GreaterMUD
+Engine" checked follow that engine's reading of the style byte (exact value 1), stock exports use
+bit 0.
+
+Effects (CSV): Poisoned Confused Stunned Blinded Darkness Held Fear Mute Sleep Damage DamageOverTime Drain Heal
+  HealOverTime HPRegen ManaRegen ManaHeal ManaSteal DamageShield Cure (cure poison, dispel,
+  freedom, remove curse) Fail RoomSpell Monster Trap Disarm Death. Disease = DamageOverTime plus stat drains; "cannot attack" = Stunned or Sleep; a timed
+  effect is any Self row with an EndMsg. Signs as the engine applies them: a negative Heal is Damage, a
+  negative fixed Damage is Heal, and a negative HPRegen, ManaRgn or HealMana gets no word. An HPRegen or
+  ManaRgn of 0 gives the spell's rolled value on the stock engine: on a stock-engine export it gets the
+  word when the spell's range can reach above 0; on a GreaterMUD export it gets none. Stunned: Confusion of
+  100 or more (0: the lowest roll of the range), every command, attack and cast fails; always with Confused.
+  Illuminate (13, 14, 54) of -999 or less (0: the brightest roll) is Blinded, too dark to see; -998 to -1 is
+  Darkness; a positive value adds light, no word. A spell reached through EndCast from a player's learnable
+  spell is player-castable (the player casts it). Disarm (with Trap)
+  marks a line only a failed disarm prints; Trap alone is a trap firing on someone walking through, or a
+  line that is both (after a disarm command it means the disarm failed).
+
+The export writes NMR-Log_MMEMessages.txt next to the MDB only when something needed attention:
+a placeholder that could not be mapped ({?}), a {dmg} in a line's first or second word (where the game
+usually prints a name; once per text, with the raw line), a missing message record, a line break inside a
+message line (only its first line is exported), a blank spell name, or a value truncated to its column
+size (a cut never ends inside a token).
+
+-= Standard formats clients must implement themselves =-
+These are the engine's fixed wordings and the shapes that every custom message follows. A client
+needs them hard-coded; the Messages table only carries what deviates from them, plus the cast line
+of every spell players or items cast (a Cast row under the spell's name and number, whatever its form,
+except a "You cast <spell> ..." line without an amount that names the spell itself).
+<X> = any text, <N> = a number, <verb> = a single word.
+
+Damage to me / to others (line colour: bold red, bold blue or cyan for monster attacks):
+  <attacker> <verb> you for <N> damage!            <attacker> <verb> <target> for <N> damage!
+  <attacker> [critically|savagely|viciously|skillfully|quickly|all-out|surprise] <verb> ...
+  You are <X> for <N> damage!                      You take <N> damage <X>
+  <attacker> casts <X> on|at|upon you for <N> damage!
+  <target> <X> <N> <X> damage!   (any third-party observation of damage or healing)
+  <X> you for <N> damage!        <X> <target> for <N> damage!   (a monster hit or a spell line on
+  me / someone else, whatever comes before: read the attacker from the start of the line and the one
+  hit from just before "for")
+Misses and dodges:
+  <attacker> <verb> at <target> ... [but you dodge|sidestep|easily dodge|barely dodge|
+  quickly roll|leap out of|duck the attack]        You quickly backpedal ...
+  ... at you / but misses / and barely misses you! / scrambles to regain balance /
+  looking for an opening! / an opportunity to strike!      <X> ... but ... / misses / glances
+My attacks:
+  You <verb> <target> for <N> damage!              Your inaccurate <X> for <N> damage!
+  <X> ... your foe(s)/enemy/enemies/opponent(s)/adversary/adversaries ... <N> damage
+  You deliver a <X> to <target>                    Your <X> glances off <target>!
+  You miss / swing at / lunge at / fire at / shoot at / double-shoot at / hurl at / hurl your /
+  flail at / lash at / snap at / spray at / swipe at / thrust at <target>
+  ... and barely miss ... / You stumble and / You slip and scramble / You circle and /
+  You advance, looking ...                         You punch / You kick / You jumpkick (no damage)
+  You [feint and|spin and|leap and|lunge and|roll and|duck and|skillfully|quickly] surprise
+  <target>   ... critically ...                    You cannot backstab with <X>
+  Your weapon has no effect ...   Your fists have no effect ...   Your command had no effect
+  You need a weapon <X>
+Engagement:
+  <X> moves to attack you!   <X> moves to attack <Y>   <X> moves to attack everyone in the room
+  <X> moves to cast <spell> on|at|upon <Y>   <X> breaks off combat   <X> moves to protect <Y>
+  <X> tries to rob you
+Death, kills, experience:
+  You have been killed!   But, due to a miracle, you have been saved   <X> drops to the ground!
+  <X> is dead.   You gain <N> experience
+  You have <N> lives left.   You feel your life-force ebbing.
+Confusion:
+  You look around stupidly and do nothing!   (a confused player's command fails)
+Spell casting:
+  You cast|invoke|sing <spell> [on <target>] ...   You attempt to cast|invoke|sing <spell> ...
+  on yourself / on you / on <your name> / on <party member>
+  You may not cast that   Why would you want to cast <X>   Your spell has no effect
+  There are no more uses <X>   You have already cast|invoked <X>
+  You cast <spell> on <target>, healing <N> damage!   (HP comes from the prompt, not from N)
+  You cast <spell> on <target> for <N> damage!       (and the on|at|upon variants)
+Status and state:
+  You feel ill   You feel sick   You are too sick to rest   (poison)
+  The effects of <X> / You are no longer <X> / Your are no longer <X> / <X> returns to <X> /
+  <X> wear off / <X> wears off          (wear-off keywords; the exact EndMsg is in the table)
+  You are no longer sneaking   You are now resting   You are now meditating
+  You awake from deep meditation feeling stronger
+  The room is pitch black / very dark / dimly lit / barely visible
+  To do this action, <X>   You are overcome with a feeling of guilt
+
+-= Items (added NMR 1.8.4) =-
+HitVerbs / HitVerbsOther / MissVerbs (items with ItemType 1 = Weapon only, every weapon class including
+1H Blunt; empty on every other item): "|"-separated verb alternatives used in
+"You <HitVerbs> X for N damage!", "<player> <HitVerbsOther> X for N damage!" and misses. An alternative
+written with its target placeholder ("shoot an arrow at %s but miss") is cut before it.
+Spells an item casts (every item type; no column of their own, decode the Abil-n / AbilVal-n columns in slot order):
+a CastsSp (43) names a spell cast on use unless a %Spell (114) comes before it, which makes it the on-hit spell with
+that chance. Exports made by 1.8.4 test builds before 2026-12-10 also have UseSpells / HitSpells columns with the
+same decoding; NMR no longer fills them and blanks them when it updates such an export.
+UseCode: "#" + up to 4 lowercase letters, only on items with a use spell (none on items that only cast on hit). Made from
+the name: one word = its first 4 letters; several words = their initials, the last initial replaced by the whole last
+word when there are fewer than 4 ("jade amulet" = #jamu); possessive 's dropped; a, an, the, of skipped. One code
+per item, also for items with the same name; for an item that wants a taken code NMR tries the first 2 or 3 letters
+of the first word plus the other initials and the last word ("black potion" = #blpo next to "blue potion" = #bpot),
+then any 4 letters of the name in order, digits last. Lower item numbers keep the natural code. Updating an export
+keeps every code it already holds for its item while the item keeps its name; a new export makes them afresh, so a realm whose items
+changed can give an item another code. A command hint, not a key: key items by Number. Clients that
+treat item uses like spells: one entry per item with a UseCode (name = Name, stats from its use spells); its
+confirming lines are the Messages Cast rows whose Spell is one of its use spells or reached from them through EndCast,
+and its on-hit lines come from its on-hit spells the same way (a spell whose cast line is a "You cast <its name> ..."
+line without an amount has no Cast row: match that line by the spell name).
+
+-= Titles (added NMR 1.8.4) =-
+One row per class, so a client can tell a player's level range from their title. Columns: Class (the class
+number, = Classes.Number) and Titles, the class's title textblock written as comma-separated level ranges
+"<first>-<last>:<title>" in level order:
+  1-1:Apprentice,2-4:Warrior Novice,5-9:Grunt,...,45-49:Lord|Lady,...,70-109:Dragonslayer
+Line N of the textblock is the title at level N; neighbouring levels with the same title share one range.
+"Male|Female" is kept as the game writes it: the part before "|" is the male title, the part after it the
+female one, and a title without "|" is used for both. ANSI colour codes, other control characters and the
+spaces around each title are removed (GreaterMUD colours its level 100+ titles).
+The last range ends at the textblock's last line, which differs by class (99 to 118 lines in stock data).
+The textblock has no title for higher levels; NMR does not know what the game prints there, so treat the
+last range as open-ended.
+Titles repeat across classes ("Apprentice" is level 1 for every stock class) and can repeat within a class
+in a custom realm, so look a title up in the player's class when it is known and accept every range it
+appears in. Titles is empty (a single Chr(0)) for a class without a title textblock.
+Parsing: split on ","; an entry's range is the text before its first ":", the title is everything after it.
+Stock and GreaterMUD titles contain no "," or ":". Should a custom realm's title contain a ",", a piece that
+does not start with "<digits>-<digits>:" belongs to the entry before it.
+
+-= Abilities (added NMR 1.8.4) =-
+One row per ability in NMR's loaded ability list (ability.mdb, as edited in NMR's ability editor), so a client
+can name the Abil-# columns of the other tables. Columns: Number (the ability number, = the Abil-# values;
+primary key) and Name. Every row of the list is exported, including 0 ("empty"). The table is rewritten on
+every export (an "Export Only ..." run only with "Ability List" checked); it is left as it was if NMR could
+not open ability.mdb.

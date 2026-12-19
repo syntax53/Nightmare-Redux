@@ -896,7 +896,7 @@ Select Case nAbil
     Case 148, 155: '148-textblock, 155-deathtext
         Call frmTextblock.GotoTB(nValue)
     
-    Case 101, 115, 120: '101-confuse msg, 115-desc msg, 120-start msg
+    Case 101, 115, 120, 137: '101-confuse msg, 115-desc msg, 120-start msg, 137-shock msg
         Call frmMessage.GotoMSG(nValue)
         
 End Select
@@ -997,7 +997,7 @@ ElseIf Monsterrec.AttackType(nAttack) = 2 Then
     sTemp = GetSpellName(Monsterrec.AttackAccuSpell(nAttack))
     If sTemp = "SPELL NOT IN DATABASE!" Then sTemp = "Spell " & Monsterrec.AttackAccuSpell(nAttack)
     GetMonsterAttackName = sTemp
-ElseIf Monsterrec.AttackType(nAttack) = 1 Then
+ElseIf Monsterrec.AttackType(nAttack) = 3 Then
     GetMonsterAttackName = "Rob"
 Else
     GetMonsterAttackName = "Unknown"

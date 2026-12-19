@@ -3,7 +3,7 @@ Object = "{BDC217C8-ED16-11CD-956C-0000C04E4C0A}#1.1#0"; "TABCTL32.OCX"
 Begin VB.Form frmRoom 
    BorderStyle     =   1  'Fixed Single
    Caption         =   "Room Editor"
-   ClientHeight    =   6870
+   ClientHeight    =   7545
    ClientLeft      =   45
    ClientTop       =   330
    ClientWidth     =   8265
@@ -11,7 +11,7 @@ Begin VB.Form frmRoom
    LinkTopic       =   "Form1"
    MaxButton       =   0   'False
    MDIChild        =   -1  'True
-   ScaleHeight     =   6870
+   ScaleHeight     =   7545
    ScaleWidth      =   8265
    Begin VB.CommandButton cmdGotoFirstLastMapRoom 
       Caption         =   "Goto Last Room on Map"
@@ -221,13 +221,13 @@ Begin VB.Form frmRoom
       Width           =   855
    End
    Begin TabDlg.SSTab SSTab1 
-      Height          =   6375
+      Height          =   7035
       Left            =   0
       TabIndex        =   23
       Top             =   420
       Width           =   6075
       _ExtentX        =   10716
-      _ExtentY        =   11245
+      _ExtentY        =   12409
       _Version        =   393216
       Style           =   1
       Tabs            =   6
@@ -244,135 +244,265 @@ Begin VB.Form frmRoom
       TabCaption(1)   =   "Exits"
       TabPicture(1)   =   "frmRoom.frx":08E6
       Tab(1).ControlEnabled=   0   'False
-      Tab(1).Control(0)=   "lblExitType(0)"
-      Tab(1).Control(1)=   "label(3)"
-      Tab(1).Control(2)=   "label(4)"
-      Tab(1).Control(3)=   "label(5)"
-      Tab(1).Control(4)=   "label(6)"
-      Tab(1).Control(5)=   "label(7)"
-      Tab(1).Control(6)=   "label(8)"
-      Tab(1).Control(7)=   "label(9)"
-      Tab(1).Control(8)=   "label(10)"
-      Tab(1).Control(9)=   "label(12)"
-      Tab(1).Control(10)=   "label(13)"
-      Tab(1).Control(11)=   "lblRoomNum(0)"
-      Tab(1).Control(12)=   "lblPara1(0)"
-      Tab(1).Control(13)=   "lblPara2(0)"
-      Tab(1).Control(14)=   "lblPara3(0)"
-      Tab(1).Control(15)=   "lblPara4(0)"
-      Tab(1).Control(16)=   "lblPara4(1)"
-      Tab(1).Control(17)=   "lblPara3(1)"
-      Tab(1).Control(18)=   "lblPara2(1)"
-      Tab(1).Control(19)=   "lblPara1(1)"
-      Tab(1).Control(20)=   "lblPara4(2)"
-      Tab(1).Control(21)=   "lblPara3(2)"
-      Tab(1).Control(22)=   "lblPara2(2)"
-      Tab(1).Control(23)=   "lblPara1(2)"
-      Tab(1).Control(24)=   "lblPara4(3)"
-      Tab(1).Control(25)=   "lblPara3(3)"
-      Tab(1).Control(26)=   "lblPara2(3)"
-      Tab(1).Control(27)=   "lblPara1(3)"
-      Tab(1).Control(28)=   "lblPara4(4)"
-      Tab(1).Control(29)=   "lblPara3(4)"
-      Tab(1).Control(30)=   "lblPara2(4)"
-      Tab(1).Control(31)=   "lblPara1(4)"
-      Tab(1).Control(32)=   "lblPara4(5)"
-      Tab(1).Control(33)=   "lblPara3(5)"
-      Tab(1).Control(34)=   "lblPara2(5)"
-      Tab(1).Control(35)=   "lblPara1(5)"
-      Tab(1).Control(36)=   "lblPara4(6)"
-      Tab(1).Control(37)=   "lblPara3(6)"
-      Tab(1).Control(38)=   "lblPara2(6)"
-      Tab(1).Control(39)=   "lblPara1(6)"
-      Tab(1).Control(40)=   "lblPara4(7)"
-      Tab(1).Control(41)=   "lblPara3(7)"
-      Tab(1).Control(42)=   "lblPara2(7)"
-      Tab(1).Control(43)=   "lblPara1(7)"
-      Tab(1).Control(44)=   "lblPara4(8)"
-      Tab(1).Control(45)=   "lblPara3(8)"
-      Tab(1).Control(46)=   "lblPara2(8)"
-      Tab(1).Control(47)=   "lblPara1(8)"
-      Tab(1).Control(48)=   "lblPara4(9)"
-      Tab(1).Control(49)=   "lblPara3(9)"
-      Tab(1).Control(50)=   "lblPara2(9)"
-      Tab(1).Control(51)=   "lblPara1(9)"
-      Tab(1).Control(52)=   "lblPara4(10)"
-      Tab(1).Control(53)=   "lblPara3(10)"
-      Tab(1).Control(54)=   "lblPara2(10)"
-      Tab(1).Control(55)=   "lblPara1(10)"
-      Tab(1).Control(56)=   "Line1"
-      Tab(1).Control(57)=   "Label7"
-      Tab(1).Control(58)=   "cmbRoomType(9)"
-      Tab(1).Control(59)=   "cmbRoomType(8)"
-      Tab(1).Control(60)=   "cmbRoomType(7)"
-      Tab(1).Control(61)=   "cmbRoomType(6)"
-      Tab(1).Control(62)=   "cmbRoomType(5)"
-      Tab(1).Control(63)=   "cmbRoomType(4)"
+      Tab(1).Control(0)=   "cmdRemoteReport"
+      Tab(1).Control(0).Enabled=   0   'False
+      Tab(1).Control(1)=   "cmdGotoRoom(9)"
+      Tab(1).Control(1).Enabled=   0   'False
+      Tab(1).Control(2)=   "cmdGotoRoom(8)"
+      Tab(1).Control(2).Enabled=   0   'False
+      Tab(1).Control(3)=   "cmdGotoRoom(7)"
+      Tab(1).Control(3).Enabled=   0   'False
+      Tab(1).Control(4)=   "cmdGotoRoom(6)"
+      Tab(1).Control(4).Enabled=   0   'False
+      Tab(1).Control(5)=   "cmdGotoRoom(5)"
+      Tab(1).Control(5).Enabled=   0   'False
+      Tab(1).Control(6)=   "cmdGotoRoom(4)"
+      Tab(1).Control(6).Enabled=   0   'False
+      Tab(1).Control(7)=   "cmdGotoRoom(3)"
+      Tab(1).Control(7).Enabled=   0   'False
+      Tab(1).Control(8)=   "cmdGotoRoom(2)"
+      Tab(1).Control(8).Enabled=   0   'False
+      Tab(1).Control(9)=   "cmdGotoRoom(1)"
+      Tab(1).Control(9).Enabled=   0   'False
+      Tab(1).Control(10)=   "cmdGotoRoom(0)"
+      Tab(1).Control(10).Enabled=   0   'False
+      Tab(1).Control(11)=   "txtRoomLPara2(0)"
+      Tab(1).Control(11).Enabled=   0   'False
+      Tab(1).Control(12)=   "txtRoomLPara2(1)"
+      Tab(1).Control(12).Enabled=   0   'False
+      Tab(1).Control(13)=   "txtRoomLPara2(2)"
+      Tab(1).Control(13).Enabled=   0   'False
+      Tab(1).Control(14)=   "txtRoomLPara2(3)"
+      Tab(1).Control(14).Enabled=   0   'False
+      Tab(1).Control(15)=   "txtRoomLPara2(4)"
+      Tab(1).Control(15).Enabled=   0   'False
+      Tab(1).Control(16)=   "txtRoomLPara2(5)"
+      Tab(1).Control(16).Enabled=   0   'False
+      Tab(1).Control(17)=   "txtRoomLPara2(6)"
+      Tab(1).Control(17).Enabled=   0   'False
+      Tab(1).Control(18)=   "txtRoomLPara2(7)"
+      Tab(1).Control(18).Enabled=   0   'False
+      Tab(1).Control(19)=   "txtRoomLPara2(8)"
+      Tab(1).Control(19).Enabled=   0   'False
+      Tab(1).Control(20)=   "txtRoomLPara2(9)"
+      Tab(1).Control(20).Enabled=   0   'False
+      Tab(1).Control(21)=   "txtRoomLPara1(0)"
+      Tab(1).Control(21).Enabled=   0   'False
+      Tab(1).Control(22)=   "txtRoomLPara1(1)"
+      Tab(1).Control(22).Enabled=   0   'False
+      Tab(1).Control(23)=   "txtRoomLPara1(2)"
+      Tab(1).Control(23).Enabled=   0   'False
+      Tab(1).Control(24)=   "txtRoomLPara1(3)"
+      Tab(1).Control(24).Enabled=   0   'False
+      Tab(1).Control(25)=   "txtRoomLPara1(4)"
+      Tab(1).Control(25).Enabled=   0   'False
+      Tab(1).Control(26)=   "txtRoomLPara1(5)"
+      Tab(1).Control(26).Enabled=   0   'False
+      Tab(1).Control(27)=   "txtRoomLPara1(6)"
+      Tab(1).Control(27).Enabled=   0   'False
+      Tab(1).Control(28)=   "txtRoomLPara1(7)"
+      Tab(1).Control(28).Enabled=   0   'False
+      Tab(1).Control(29)=   "txtRoomLPara1(8)"
+      Tab(1).Control(29).Enabled=   0   'False
+      Tab(1).Control(30)=   "txtRoomLPara1(9)"
+      Tab(1).Control(30).Enabled=   0   'False
+      Tab(1).Control(31)=   "txtRoomWPara(0)"
+      Tab(1).Control(31).Enabled=   0   'False
+      Tab(1).Control(32)=   "txtRoomWPara(1)"
+      Tab(1).Control(32).Enabled=   0   'False
+      Tab(1).Control(33)=   "txtRoomWPara(2)"
+      Tab(1).Control(33).Enabled=   0   'False
+      Tab(1).Control(34)=   "txtRoomWPara(3)"
+      Tab(1).Control(34).Enabled=   0   'False
+      Tab(1).Control(35)=   "txtRoomWPara(4)"
+      Tab(1).Control(35).Enabled=   0   'False
+      Tab(1).Control(36)=   "txtRoomWPara(5)"
+      Tab(1).Control(36).Enabled=   0   'False
+      Tab(1).Control(37)=   "txtRoomWPara(6)"
+      Tab(1).Control(37).Enabled=   0   'False
+      Tab(1).Control(38)=   "txtRoomWPara(7)"
+      Tab(1).Control(38).Enabled=   0   'False
+      Tab(1).Control(39)=   "txtRoomWPara(8)"
+      Tab(1).Control(39).Enabled=   0   'False
+      Tab(1).Control(40)=   "txtRoomWPara(9)"
+      Tab(1).Control(40).Enabled=   0   'False
+      Tab(1).Control(41)=   "txtRoomPara(9)"
+      Tab(1).Control(41).Enabled=   0   'False
+      Tab(1).Control(42)=   "txtRoomPara(8)"
+      Tab(1).Control(42).Enabled=   0   'False
+      Tab(1).Control(43)=   "txtRoomPara(7)"
+      Tab(1).Control(43).Enabled=   0   'False
+      Tab(1).Control(44)=   "txtRoomPara(6)"
+      Tab(1).Control(44).Enabled=   0   'False
+      Tab(1).Control(45)=   "txtRoomPara(5)"
+      Tab(1).Control(45).Enabled=   0   'False
+      Tab(1).Control(46)=   "txtRoomPara(4)"
+      Tab(1).Control(46).Enabled=   0   'False
+      Tab(1).Control(47)=   "txtRoomPara(3)"
+      Tab(1).Control(47).Enabled=   0   'False
+      Tab(1).Control(48)=   "txtRoomPara(2)"
+      Tab(1).Control(48).Enabled=   0   'False
+      Tab(1).Control(49)=   "txtRoomPara(1)"
+      Tab(1).Control(49).Enabled=   0   'False
+      Tab(1).Control(50)=   "txtRoomPara(0)"
+      Tab(1).Control(50).Enabled=   0   'False
+      Tab(1).Control(51)=   "txtRoomExit(9)"
+      Tab(1).Control(51).Enabled=   0   'False
+      Tab(1).Control(52)=   "txtRoomExit(8)"
+      Tab(1).Control(52).Enabled=   0   'False
+      Tab(1).Control(53)=   "txtRoomExit(7)"
+      Tab(1).Control(53).Enabled=   0   'False
+      Tab(1).Control(54)=   "txtRoomExit(6)"
+      Tab(1).Control(54).Enabled=   0   'False
+      Tab(1).Control(55)=   "txtRoomExit(5)"
+      Tab(1).Control(55).Enabled=   0   'False
+      Tab(1).Control(56)=   "txtRoomExit(4)"
+      Tab(1).Control(56).Enabled=   0   'False
+      Tab(1).Control(57)=   "txtRoomExit(3)"
+      Tab(1).Control(57).Enabled=   0   'False
+      Tab(1).Control(58)=   "txtRoomExit(2)"
+      Tab(1).Control(58).Enabled=   0   'False
+      Tab(1).Control(59)=   "txtRoomExit(1)"
+      Tab(1).Control(59).Enabled=   0   'False
+      Tab(1).Control(60)=   "txtRoomExit(0)"
+      Tab(1).Control(60).Enabled=   0   'False
+      Tab(1).Control(61)=   "cmbRoomType(0)"
+      Tab(1).Control(61).Enabled=   0   'False
+      Tab(1).Control(62)=   "cmbRoomType(1)"
+      Tab(1).Control(62).Enabled=   0   'False
+      Tab(1).Control(63)=   "cmbRoomType(2)"
+      Tab(1).Control(63).Enabled=   0   'False
       Tab(1).Control(64)=   "cmbRoomType(3)"
-      Tab(1).Control(65)=   "cmbRoomType(2)"
-      Tab(1).Control(66)=   "cmbRoomType(1)"
-      Tab(1).Control(67)=   "cmbRoomType(0)"
-      Tab(1).Control(68)=   "txtRoomExit(0)"
-      Tab(1).Control(69)=   "txtRoomExit(1)"
-      Tab(1).Control(70)=   "txtRoomExit(2)"
-      Tab(1).Control(71)=   "txtRoomExit(3)"
-      Tab(1).Control(72)=   "txtRoomExit(4)"
-      Tab(1).Control(73)=   "txtRoomExit(5)"
-      Tab(1).Control(74)=   "txtRoomExit(6)"
-      Tab(1).Control(75)=   "txtRoomExit(7)"
-      Tab(1).Control(76)=   "txtRoomExit(8)"
-      Tab(1).Control(77)=   "txtRoomExit(9)"
-      Tab(1).Control(78)=   "txtRoomPara(0)"
-      Tab(1).Control(79)=   "txtRoomPara(1)"
-      Tab(1).Control(80)=   "txtRoomPara(2)"
-      Tab(1).Control(81)=   "txtRoomPara(3)"
-      Tab(1).Control(82)=   "txtRoomPara(4)"
-      Tab(1).Control(83)=   "txtRoomPara(5)"
-      Tab(1).Control(84)=   "txtRoomPara(6)"
-      Tab(1).Control(85)=   "txtRoomPara(7)"
-      Tab(1).Control(86)=   "txtRoomPara(8)"
-      Tab(1).Control(87)=   "txtRoomPara(9)"
-      Tab(1).Control(88)=   "txtRoomWPara(9)"
-      Tab(1).Control(89)=   "txtRoomWPara(8)"
-      Tab(1).Control(90)=   "txtRoomWPara(7)"
-      Tab(1).Control(91)=   "txtRoomWPara(6)"
-      Tab(1).Control(92)=   "txtRoomWPara(5)"
-      Tab(1).Control(93)=   "txtRoomWPara(4)"
-      Tab(1).Control(94)=   "txtRoomWPara(3)"
-      Tab(1).Control(95)=   "txtRoomWPara(2)"
-      Tab(1).Control(96)=   "txtRoomWPara(1)"
-      Tab(1).Control(97)=   "txtRoomWPara(0)"
-      Tab(1).Control(98)=   "txtRoomLPara1(9)"
-      Tab(1).Control(99)=   "txtRoomLPara1(8)"
-      Tab(1).Control(100)=   "txtRoomLPara1(7)"
-      Tab(1).Control(101)=   "txtRoomLPara1(6)"
-      Tab(1).Control(102)=   "txtRoomLPara1(5)"
-      Tab(1).Control(103)=   "txtRoomLPara1(4)"
-      Tab(1).Control(104)=   "txtRoomLPara1(3)"
-      Tab(1).Control(105)=   "txtRoomLPara1(2)"
-      Tab(1).Control(106)=   "txtRoomLPara1(1)"
-      Tab(1).Control(107)=   "txtRoomLPara1(0)"
-      Tab(1).Control(108)=   "txtRoomLPara2(9)"
-      Tab(1).Control(109)=   "txtRoomLPara2(8)"
-      Tab(1).Control(110)=   "txtRoomLPara2(7)"
-      Tab(1).Control(111)=   "txtRoomLPara2(6)"
-      Tab(1).Control(112)=   "txtRoomLPara2(5)"
-      Tab(1).Control(113)=   "txtRoomLPara2(4)"
-      Tab(1).Control(114)=   "txtRoomLPara2(3)"
-      Tab(1).Control(115)=   "txtRoomLPara2(2)"
-      Tab(1).Control(116)=   "txtRoomLPara2(1)"
-      Tab(1).Control(117)=   "txtRoomLPara2(0)"
-      Tab(1).Control(118)=   "cmdGotoRoom(0)"
-      Tab(1).Control(119)=   "cmdGotoRoom(1)"
-      Tab(1).Control(120)=   "cmdGotoRoom(2)"
-      Tab(1).Control(121)=   "cmdGotoRoom(3)"
-      Tab(1).Control(122)=   "cmdGotoRoom(4)"
-      Tab(1).Control(123)=   "cmdGotoRoom(5)"
-      Tab(1).Control(124)=   "cmdGotoRoom(6)"
-      Tab(1).Control(125)=   "cmdGotoRoom(7)"
-      Tab(1).Control(126)=   "cmdGotoRoom(8)"
-      Tab(1).Control(127)=   "cmdGotoRoom(9)"
-      Tab(1).ControlCount=   128
+      Tab(1).Control(64).Enabled=   0   'False
+      Tab(1).Control(65)=   "cmbRoomType(4)"
+      Tab(1).Control(65).Enabled=   0   'False
+      Tab(1).Control(66)=   "cmbRoomType(5)"
+      Tab(1).Control(66).Enabled=   0   'False
+      Tab(1).Control(67)=   "cmbRoomType(6)"
+      Tab(1).Control(67).Enabled=   0   'False
+      Tab(1).Control(68)=   "cmbRoomType(7)"
+      Tab(1).Control(68).Enabled=   0   'False
+      Tab(1).Control(69)=   "cmbRoomType(8)"
+      Tab(1).Control(69).Enabled=   0   'False
+      Tab(1).Control(70)=   "cmbRoomType(9)"
+      Tab(1).Control(70).Enabled=   0   'False
+      Tab(1).Control(71)=   "Label7"
+      Tab(1).Control(71).Enabled=   0   'False
+      Tab(1).Control(72)=   "Line1"
+      Tab(1).Control(72).Enabled=   0   'False
+      Tab(1).Control(73)=   "lblPara1(10)"
+      Tab(1).Control(73).Enabled=   0   'False
+      Tab(1).Control(74)=   "lblPara2(10)"
+      Tab(1).Control(74).Enabled=   0   'False
+      Tab(1).Control(75)=   "lblPara3(10)"
+      Tab(1).Control(75).Enabled=   0   'False
+      Tab(1).Control(76)=   "lblPara4(10)"
+      Tab(1).Control(76).Enabled=   0   'False
+      Tab(1).Control(77)=   "lblPara1(9)"
+      Tab(1).Control(77).Enabled=   0   'False
+      Tab(1).Control(78)=   "lblPara2(9)"
+      Tab(1).Control(78).Enabled=   0   'False
+      Tab(1).Control(79)=   "lblPara3(9)"
+      Tab(1).Control(79).Enabled=   0   'False
+      Tab(1).Control(80)=   "lblPara4(9)"
+      Tab(1).Control(80).Enabled=   0   'False
+      Tab(1).Control(81)=   "lblPara1(8)"
+      Tab(1).Control(81).Enabled=   0   'False
+      Tab(1).Control(82)=   "lblPara2(8)"
+      Tab(1).Control(82).Enabled=   0   'False
+      Tab(1).Control(83)=   "lblPara3(8)"
+      Tab(1).Control(83).Enabled=   0   'False
+      Tab(1).Control(84)=   "lblPara4(8)"
+      Tab(1).Control(84).Enabled=   0   'False
+      Tab(1).Control(85)=   "lblPara1(7)"
+      Tab(1).Control(85).Enabled=   0   'False
+      Tab(1).Control(86)=   "lblPara2(7)"
+      Tab(1).Control(86).Enabled=   0   'False
+      Tab(1).Control(87)=   "lblPara3(7)"
+      Tab(1).Control(87).Enabled=   0   'False
+      Tab(1).Control(88)=   "lblPara4(7)"
+      Tab(1).Control(88).Enabled=   0   'False
+      Tab(1).Control(89)=   "lblPara1(6)"
+      Tab(1).Control(89).Enabled=   0   'False
+      Tab(1).Control(90)=   "lblPara2(6)"
+      Tab(1).Control(90).Enabled=   0   'False
+      Tab(1).Control(91)=   "lblPara3(6)"
+      Tab(1).Control(91).Enabled=   0   'False
+      Tab(1).Control(92)=   "lblPara4(6)"
+      Tab(1).Control(92).Enabled=   0   'False
+      Tab(1).Control(93)=   "lblPara1(5)"
+      Tab(1).Control(93).Enabled=   0   'False
+      Tab(1).Control(94)=   "lblPara2(5)"
+      Tab(1).Control(94).Enabled=   0   'False
+      Tab(1).Control(95)=   "lblPara3(5)"
+      Tab(1).Control(95).Enabled=   0   'False
+      Tab(1).Control(96)=   "lblPara4(5)"
+      Tab(1).Control(96).Enabled=   0   'False
+      Tab(1).Control(97)=   "lblPara1(4)"
+      Tab(1).Control(97).Enabled=   0   'False
+      Tab(1).Control(98)=   "lblPara2(4)"
+      Tab(1).Control(98).Enabled=   0   'False
+      Tab(1).Control(99)=   "lblPara3(4)"
+      Tab(1).Control(99).Enabled=   0   'False
+      Tab(1).Control(100)=   "lblPara4(4)"
+      Tab(1).Control(100).Enabled=   0   'False
+      Tab(1).Control(101)=   "lblPara1(3)"
+      Tab(1).Control(101).Enabled=   0   'False
+      Tab(1).Control(102)=   "lblPara2(3)"
+      Tab(1).Control(102).Enabled=   0   'False
+      Tab(1).Control(103)=   "lblPara3(3)"
+      Tab(1).Control(103).Enabled=   0   'False
+      Tab(1).Control(104)=   "lblPara4(3)"
+      Tab(1).Control(104).Enabled=   0   'False
+      Tab(1).Control(105)=   "lblPara1(2)"
+      Tab(1).Control(105).Enabled=   0   'False
+      Tab(1).Control(106)=   "lblPara2(2)"
+      Tab(1).Control(106).Enabled=   0   'False
+      Tab(1).Control(107)=   "lblPara3(2)"
+      Tab(1).Control(107).Enabled=   0   'False
+      Tab(1).Control(108)=   "lblPara4(2)"
+      Tab(1).Control(108).Enabled=   0   'False
+      Tab(1).Control(109)=   "lblPara1(1)"
+      Tab(1).Control(109).Enabled=   0   'False
+      Tab(1).Control(110)=   "lblPara2(1)"
+      Tab(1).Control(110).Enabled=   0   'False
+      Tab(1).Control(111)=   "lblPara3(1)"
+      Tab(1).Control(111).Enabled=   0   'False
+      Tab(1).Control(112)=   "lblPara4(1)"
+      Tab(1).Control(112).Enabled=   0   'False
+      Tab(1).Control(113)=   "lblPara4(0)"
+      Tab(1).Control(113).Enabled=   0   'False
+      Tab(1).Control(114)=   "lblPara3(0)"
+      Tab(1).Control(114).Enabled=   0   'False
+      Tab(1).Control(115)=   "lblPara2(0)"
+      Tab(1).Control(115).Enabled=   0   'False
+      Tab(1).Control(116)=   "lblPara1(0)"
+      Tab(1).Control(116).Enabled=   0   'False
+      Tab(1).Control(117)=   "lblRoomNum(0)"
+      Tab(1).Control(117).Enabled=   0   'False
+      Tab(1).Control(118)=   "label(13)"
+      Tab(1).Control(118).Enabled=   0   'False
+      Tab(1).Control(119)=   "label(12)"
+      Tab(1).Control(119).Enabled=   0   'False
+      Tab(1).Control(120)=   "label(10)"
+      Tab(1).Control(120).Enabled=   0   'False
+      Tab(1).Control(121)=   "label(9)"
+      Tab(1).Control(121).Enabled=   0   'False
+      Tab(1).Control(122)=   "label(8)"
+      Tab(1).Control(122).Enabled=   0   'False
+      Tab(1).Control(123)=   "label(7)"
+      Tab(1).Control(123).Enabled=   0   'False
+      Tab(1).Control(124)=   "label(6)"
+      Tab(1).Control(124).Enabled=   0   'False
+      Tab(1).Control(125)=   "label(5)"
+      Tab(1).Control(125).Enabled=   0   'False
+      Tab(1).Control(126)=   "label(4)"
+      Tab(1).Control(126).Enabled=   0   'False
+      Tab(1).Control(127)=   "label(3)"
+      Tab(1).Control(127).Enabled=   0   'False
+      Tab(1).Control(128)=   "lblExitType(0)"
+      Tab(1).Control(128).Enabled=   0   'False
+      Tab(1).ControlCount=   129
       TabCaption(2)   =   "NPC / Items / Coins  "
       TabPicture(2)   =   "frmRoom.frx":0902
       Tab(2).ControlEnabled=   0   'False
@@ -717,6 +847,23 @@ Begin VB.Form frmRoom
       Tab(5).Control(76)=   "lblRoomUnknowns(0)"
       Tab(5).Control(77)=   "Label8"
       Tab(5).ControlCount=   78
+      Begin VB.CommandButton cmdRemoteReport 
+         Caption         =   "Remote Action Report"
+         BeginProperty Font 
+            Name            =   "MS Sans Serif"
+            Size            =   8.25
+            Charset         =   0
+            Weight          =   700
+            Underline       =   0   'False
+            Italic          =   0   'False
+            Strikethrough   =   0   'False
+         EndProperty
+         Height          =   495
+         Left            =   -74280
+         TabIndex        =   521
+         Top             =   6420
+         Width           =   3375
+      End
       Begin VB.CommandButton cmdRoomUnknownsNote 
          Caption         =   "Note"
          BeginProperty Font 
@@ -5829,7 +5976,7 @@ Select Case cmbRoomType(Index).ListIndex
             & "-(line 3) Remote Action word three", False
         objTooltip.SetToolTipObj txtRoomWPara(Index).hwnd, "# = the exit number (0 to 9 for North though Down) that this action effects." _
             & vbCrLf & vbCrLf & "-if there are 2 or more actions needed then add 10 starting with the first action to each remote action's para2." _
-            & vbCrLf & vbCrLf & "-so a room that needed 3 remote actions on the South (1) exit would have in para2: 11 for the first action, 21 for the second, and 31 for the third." _
+            & vbCrLf & vbCrLf & "-so a room that needed 3 remote actions on the South (1) exit would have in para2: 31 for the first action, 21 for the second, and 11 for the third (with 'order matters' the highest number is done first)." _
             & vbCrLf & vbCrLf & "-a room that needed only one action on the NE (5) exit would just need a 5 in the para2 field.", False
         
 '            & vbCrLf _
@@ -6061,6 +6208,7 @@ If nNewRoomNumber = "" Then Exit Sub
         MsgBox "cmdInsert, BINSERT, Error: " & BtrieveErrorCode(nStatus)
         Exit Sub
     Else
+        Call RemoteActionReindexRoom
         DispRoomInfo Roomdatabuf.buf
         If cmdNext.Enabled = False Then Call frmMapEditor.StartMapping
     End If
@@ -6149,6 +6297,7 @@ If nDelete = 6 Then
     If Not nStatus = 0 Then
         MsgBox "cmdDelete, BDELETE, Error: " & BtrieveErrorCode(nStatus)
     Else
+        Call RemoteActionIndexReset
         Form_Load
         If cmdNext.Enabled = False Then Call frmMapEditor.StartMapping
     End If
@@ -6420,6 +6569,7 @@ nStatus = BTRCALL(BINSERT, RoomPosBlock, Roomdatabuf, Len(Roomdatabuf), ByVal Ro
 If Not nStatus = 0 Then
     MsgBox "cmdInsert, BINSERT, Error: " & BtrieveErrorCode(nStatus)
 Else
+    Call RemoteActionReindexRoom
     DispRoomInfo Roomdatabuf.buf
     If cmdNext.Enabled = False Then Call frmMapEditor.StartMapping
 End If
@@ -6720,6 +6870,8 @@ x = 27:  lblRoomUnknowns(x).Caption = "unknown71": txtRoomUnknowns(x).Text = Roo
 x = 28:  lblRoomUnknowns(x).Caption = "": txtRoomUnknowns(x).Text = ""
 x = 29:  lblRoomUnknowns(x).Caption = "": txtRoomUnknowns(x).Text = ""
 
+Call ShowRemoteReport
+
 Exit Sub
 error:
 Call HandleError
@@ -6795,6 +6947,43 @@ Next
 Exit Sub
 error:
 Call HandleError
+End Sub
+
+Private Sub cmdRemoteReport_Click()
+On Error GoTo error:
+
+If bLoaded = True Then saverecord 'so the report checks what's on screen
+Call ShowRemoteReport(True)
+
+Exit Sub
+error:
+Call HandleError("cmdRemoteReport_Click")
+End Sub
+
+'fills the remote action report window for the room shown. unless bOpen, only when that window is
+'already open and follows this editor (so it keeps up as the editor moves between rooms)
+Private Sub ShowRemoteReport(Optional ByVal BOPEN As Boolean)
+Dim sText As String, sSummary As String, nProblems As Long, nIdle As Long, sRooms As String
+On Error GoTo error:
+
+If Not BOPEN Then
+    If Not FormIsLoaded("frmRemoteActionReport") Then Exit Sub
+    If Not frmRemoteActionReport.IsFor(Me) Then Exit Sub
+End If
+
+sText = RemoteActionReport(Roomrec.MapNumber, Roomrec.RoomNumber, sSummary, nProblems, nIdle, sRooms)
+Call frmRemoteActionReport.ShowReport(Me, Roomrec.MapNumber & "/" & Roomrec.RoomNumber, Trim(txtName.Text), _
+    sSummary, sText, nProblems, nIdle, sRooms)
+
+If BOPEN Then
+    frmRemoteActionReport.Show
+    If frmRemoteActionReport.WindowState = vbMinimized Then frmRemoteActionReport.WindowState = vbNormal
+    frmRemoteActionReport.SetFocus
+End If
+
+Exit Sub
+error:
+Call HandleError("ShowRemoteReport")
 End Sub
 
 Public Sub GotoRoom(ByVal nMap As Long, ByVal nRoom As Long, Optional ByVal NoFocus As Boolean)
@@ -7168,6 +7357,9 @@ End Sub
 Private Sub Form_Unload(Cancel As Integer)
         
         If FormIsLoaded("frmMapEditor") Then Unload frmMapEditor
+        If FormIsLoaded("frmRemoteActionReport") Then
+            If frmRemoteActionReport.IsFor(Me) Then Unload frmRemoteActionReport
+        End If
         
         Set objTooltip = Nothing
         
